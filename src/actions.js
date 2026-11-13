@@ -14,13 +14,24 @@ module.exports = function (self) {
 		choices: list,
 		default: def ?? (list[0] && list[0].id) ?? '1',
 		allowCustom: true,
+		// an expression (e.g. $(local:layer) on the Media button) may give a number not in the list yet
+		allowInvalidValues: true,
 	})
 	const num = (id, label, def, min, max, step = 1) => ({ type: 'number', id, label, default: def, min, max, step })
-	const onoff = { type: 'dropdown', id: 'mode', label: 'Mode', choices: ONOFF, default: 'toggle' }
-	const simple = (name, path) => ({ name, options: [], callback: () => self.send(path) })
+	// fixed choices: no expression mode (review L3)
+	const onoff = {
+		type: 'dropdown',
+		id: 'mode',
+		label: 'Mode',
+		choices: ONOFF,
+		default: 'toggle',
+		disableAutoExpression: true,
+	}
+	const simple = (name, path) => ({ name, options: [], callback: (e, ctx) => self.send(path, undefined, ctx) })
 	/** on / off / toggle from a known state, with a command that only toggles */
-	const setToggle = (mode, isOn, path) => {
-		if (mode === 'toggle' || (mode === 'on' && !isOn) || (mode === 'off' && isOn)) return self.send(path)
+	const setToggle = (mode, isOn, path, ctx) => {
+		if (mode === 'toggle' || (mode === 'on' && !isOn) || (mode === 'off' && isOn))
+			return self.send(path, undefined, ctx)
 	}
 
 	self.setActionDefinitions({
@@ -34,26 +45,26 @@ module.exports = function (self) {
 		cue_fire: {
 			name: 'Cue: fire',
 			options: [dd('cue', 'Cue number', C.cues)],
-			callback: (e) => self.send(`/rio/cue/${encodeURIComponent(e.options.cue)}`),
+			callback: (e, ctx) => self.send(`/rio/cue/${encodeURIComponent(e.options.cue)}`, undefined, ctx),
 		},
 		cue_stop: {
 			name: 'Cue: stop',
 			options: [dd('cue', 'Cue number', C.cues)],
-			callback: (e) => self.send(`/rio/cue/${encodeURIComponent(e.options.cue)}/stop`),
+			callback: (e, ctx) => self.send(`/rio/cue/${encodeURIComponent(e.options.cue)}/stop`, undefined, ctx),
 		},
 		cue_select: {
 			name: 'Cue: put the playhead on it, nothing starts (Rio 0.7.2)',
 			options: [dd('cue', 'Cue number', C.topCues)],
-			callback: (e) => {
+			callback: (e, ctx) => {
 				self.needs('0.7.2', 'Cue: put the playhead on it')
-				return self.send(`/rio/cue/${encodeURIComponent(e.options.cue)}/select`)
+				return self.send(`/rio/cue/${encodeURIComponent(e.options.cue)}/select`, undefined, ctx)
 			},
 		},
 		cues_pause: {
 			name: 'Cues: pause / resume what they play',
 			options: [onoff],
-			callback: (e) =>
-				self.send('/rio/cues/pause', e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0),
+			callback: (e, ctx) =>
+				self.send('/rio/cues/pause', e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0, ctx),
 		},
 		cues_restart: simple('Cues: what they play, from the start', '/rio/cues/restart'),
 
@@ -61,7 +72,7 @@ module.exports = function (self) {
 		column: {
 			name: 'Deck: play a column',
 			options: [dd('column', 'Column', C.columns)],
-			callback: (e) => self.send(`/rio/column/${e.options.column}`),
+			callback: (e, ctx) => self.send(`/rio/column/${e.options.column}`, undefined, ctx),
 		},
 		clip: {
 			name: 'Deck: play a clip (layer × column)',
@@ -73,29 +84,89 @@ module.exports = function (self) {
 					id: 'when',
 					label: 'When',
 					default: 'now',
+					disableAutoExpression: true,
 					choices: [
 						{ id: 'now', label: 'Now' },
 						{ id: 'next', label: 'At the next loop start (again: cancel, Rio 0.7.2)' },
 					],
 				},
 			],
-			callback: (e) => {
+			callback: (e, ctx) => {
 				if (e.options.when === 'next') self.needs('0.7.2', 'Deck: a clip at the next loop start')
 				return self.send(
 					`/rio/layer/${e.options.layer}/clip/${e.options.column}${e.options.when === 'next' ? '/next' : ''}`,
+					undefined,
+					ctx,
+				)
+			},
+		},
+		// Rio 0.7.5: ONE button per media — layer and column set on the button (local variables of the preset)
+		media: {
+			name: 'Deck: media (layer × column)',
+			description:
+				'The media of a deck cell (deck shown in Rio). With the “Media” preset, set the layer and the column once in the local variables of the button.',
+			options: [
+				dd('layer', 'Layer', C.layers),
+				dd('column', 'Column', C.columns),
+				{
+					type: 'dropdown',
+					id: 'press',
+					label: 'On press',
+					default: 'play',
+					// the Media preset gives it from its local variable $(local:press) (editable on a linked button)
+					allowInvalidValues: true,
+					choices: [
+						{ id: 'play', label: 'Play now' },
+						{ id: 'preview', label: 'Add to / remove from the Preview' },
+						{ id: 'next', label: 'Play at the next loop start' },
+					],
+				},
+			],
+			callback: (e, ctx) => {
+				const l = String(e.options.layer).trim()
+				const c = String(e.options.column).trim()
+				const press = String(e.options.press ?? 'play')
+					.trim()
+					.toLowerCase()
+				if (press === 'preview') return self.send(`/rio/layer/${l}/preview/${c}`, undefined, ctx)
+				if (press === 'next') {
+					self.needs('0.7.2', 'Deck: a clip at the next loop start')
+					return self.send(`/rio/layer/${l}/clip/${c}/next`, undefined, ctx)
+				}
+				return self.send(`/rio/layer/${l}/clip/${c}`, undefined, ctx)
+			},
+		},
+		// Rio 0.7.5: a monitor of the control room watches a deck cell (camera live, or the media
+		// in a loop) — never sent to the Preview or on air
+		monitor: {
+			name: 'Monitor: watch a cell (monitor × layer × column)',
+			description:
+				'The monitor shows what the cell holds: its live input, or its media in a loop, without sound. Nothing goes to the Preview or on air. Monitor 1 = the first monitor created in Rio.',
+			options: [
+				dd('monitor', 'Monitor', C.monitors),
+				dd('layer', 'Layer', C.layers),
+				dd('column', 'Column', C.columns),
+			],
+			callback: (e, ctx) => {
+				if (self.state && !self.state.monitors) self.needs('0.7.5', 'Monitor button')
+				const o = e.options
+				return self.send(
+					`/rio/monitor/${String(o.monitor).trim()}/cell/${String(o.layer).trim()}/${String(o.column).trim()}`,
+					undefined,
+					ctx,
 				)
 			},
 		},
 		deck: {
 			name: 'Deck: show deck n',
 			options: [num('deck', 'Deck', 1, 1, 64)],
-			callback: (e) => self.send(`/rio/deck/${e.options.deck}`),
+			callback: (e, ctx) => self.send(`/rio/deck/${e.options.deck}`, undefined, ctx),
 		},
 		clips_pause: {
 			name: 'Deck: pause / resume what it plays',
 			options: [onoff],
-			callback: (e) =>
-				self.send('/rio/clips/pause', e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0),
+			callback: (e, ctx) =>
+				self.send('/rio/clips/pause', e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0, ctx),
 		},
 		clips_restart: simple('Deck: what it plays, from the start', '/rio/clips/restart'),
 		preview_cut: simple('Preview: CUT (every layer of the Preview on air)', '/rio/preview/cut'),
@@ -104,86 +175,89 @@ module.exports = function (self) {
 		preview_swap: {
 			name: 'Preview: SWAP with what is on air (Rio 0.7)',
 			options: [{ type: 'checkbox', id: 'fade', label: 'With the layer fade', default: false }],
-			callback: (e) => self.send(e.options.fade ? '/rio/preview/swap/fade' : '/rio/preview/swap'),
+			callback: (e, ctx) => self.send(e.options.fade ? '/rio/preview/swap/fade' : '/rio/preview/swap', undefined, ctx),
 		},
 		preview_clear: simple('Preview: clear (Rio 0.7)', '/rio/preview/clear'),
 		preview_clip: {
 			name: 'Preview: add / remove a clip (layer × column, Rio 0.7)',
 			options: [dd('layer', 'Layer', C.layers), dd('column', 'Column', C.columns)],
-			callback: (e) => self.send(`/rio/layer/${e.options.layer}/preview/${e.options.column}`),
+			callback: (e, ctx) => self.send(`/rio/layer/${e.options.layer}/preview/${e.options.column}`, undefined, ctx),
 		},
 
 		// ---- layers
 		layer_clear: {
 			name: 'Layer: clear',
 			options: [dd('layer', 'Layer', C.layers)],
-			callback: (e) => self.send(`/rio/layer/${e.options.layer}/clear`),
+			callback: (e, ctx) => self.send(`/rio/layer/${e.options.layer}/clear`, undefined, ctx),
 		},
 		layer_mute: {
 			name: 'Layer: mute (M)',
 			options: [dd('layer', 'Layer', C.layers), onoff],
-			callback: (e) => {
+			callback: (e, ctx) => {
 				const L = st() && st().layers.find((l) => String(l.n) === String(e.options.layer))
-				return setToggle(e.options.mode, !!(L && L.mute), `/rio/layer/${e.options.layer}/mute`)
+				return setToggle(e.options.mode, !!(L && L.mute), `/rio/layer/${e.options.layer}/mute`, ctx)
 			},
 		},
 		layer_solo: {
 			name: 'Layer: solo (S)',
 			options: [dd('layer', 'Layer', C.layers), onoff],
-			callback: (e) => {
+			callback: (e, ctx) => {
 				const L = st() && st().layers.find((l) => String(l.n) === String(e.options.layer))
-				return setToggle(e.options.mode, !!(L && L.solo), `/rio/layer/${e.options.layer}/solo`)
+				return setToggle(e.options.mode, !!(L && L.solo), `/rio/layer/${e.options.layer}/solo`, ctx)
 			},
 		},
 		layer_fade: {
 			name: 'Layer: fade (F)',
 			options: [dd('layer', 'Layer', C.layers)],
-			callback: (e) => self.send(`/rio/layer/${e.options.layer}/fade`),
+			callback: (e, ctx) => self.send(`/rio/layer/${e.options.layer}/fade`, undefined, ctx),
 		},
 		layer_opacity: {
 			name: 'Layer: opacity',
 			options: [dd('layer', 'Layer', C.layers), num('value', 'Opacity (%)', 100, 0, 100)],
-			callback: (e) => self.send(`/rio/layer/${e.options.layer}/opacity`, pct(e.options.value)),
+			callback: (e, ctx) => self.send(`/rio/layer/${e.options.layer}/opacity`, pct(e.options.value), ctx),
 		},
 		layer_live_only: {
 			name: 'Layer: live only (cues ignore it)',
 			options: [dd('layer', 'Layer', C.layers), onoff],
-			callback: (e) =>
+			callback: (e, ctx) =>
 				self.send(
 					`/rio/layer/${e.options.layer}/exclude`,
 					e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0,
+					ctx,
 				),
 		},
 		layer_speed: {
 			name: 'Layer: speed of the clip playing',
 			options: [dd('layer', 'Layer', C.layers), num('speed', 'Speed (×, 1 = normal)', 1, 0.125, 8, 0.05)],
-			callback: (e) => self.send(`/rio/layer/${e.options.layer}/speed`, e.options.speed),
+			callback: (e, ctx) => self.send(`/rio/layer/${e.options.layer}/speed`, e.options.speed, ctx),
 		},
 
 		// ---- composition
 		master: {
 			name: 'Image: master level',
 			options: [num('value', 'Level (%)', 100, 0, 100)],
-			callback: (e) => self.send('/rio/master', pct(e.options.value)),
+			callback: (e, ctx) => self.send('/rio/master', pct(e.options.value), ctx),
 		},
 		speed: {
 			name: 'Global playback speed',
 			options: [num('speed', 'Speed (×, 1 = normal)', 1, 0.125, 8, 0.05)],
-			callback: (e) => self.send('/rio/speed', e.options.speed),
+			callback: (e, ctx) => self.send('/rio/speed', e.options.speed, ctx),
 		},
 		outputs: {
 			name: 'Video outputs: start / stop',
 			options: [onoff],
-			callback: (e) => self.send(e.options.mode === 'toggle' ? '/rio/outputs' : `/rio/outputs/${e.options.mode}`),
+			callback: (e, ctx) =>
+				self.send(e.options.mode === 'toggle' ? '/rio/outputs' : `/rio/outputs/${e.options.mode}`, undefined, ctx),
 		},
 		output_one: {
 			name: 'Video outputs: open / close one output (Rio 0.7.2)',
 			options: [dd('output', 'Output', C.outputs), onoff],
-			callback: (e) => {
+			callback: (e, ctx) => {
 				self.needs('0.7.2', 'Video outputs: one output')
 				return self.send(
 					`/rio/output/${e.options.output}`,
 					e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0,
+					ctx,
 				)
 			},
 		},
@@ -194,24 +268,25 @@ module.exports = function (self) {
 			description:
 				'Up to 200 % (+6 dB) on buses, inputs and the PFL (Rio 0.7.2 above 100 %); the Master stops at 100 %.',
 			options: [dd('strip', 'Strip', C.strips, 'master'), num('value', 'Volume (%)', 100, 0, 200)],
-			callback: (e) => {
+			callback: (e, ctx) => {
 				const v = Math.max(0, Math.min(200, Number(e.options.value) || 0))
 				if (v <= 100)
 					return self.send(
 						e.options.strip === 'master' ? '/rio/audio/master' : `${stripPath(e.options.strip)}/volume`,
 						v / 100,
+						ctx,
 					)
 				// above 0 dB: in dB (0…1 and 0…127 cannot go higher)
 				self.needs('0.7.2', 'Audio: volume above 100 %')
-				return self.send(`${stripPath(e.options.strip)}/db`, dbArg(20 * Math.log10(v / 100)))
+				return self.send(`${stripPath(e.options.strip)}/db`, dbArg(20 * Math.log10(v / 100)), ctx)
 			},
 		},
 		audio_volume_db: {
 			name: 'Audio: volume of a strip in dB (Rio 0.7.2)',
 			options: [dd('strip', 'Strip', C.strips, 'master'), num('db', 'Volume (dB, -60 = silence)', 0, -60, 6, 0.5)],
-			callback: (e) => {
+			callback: (e, ctx) => {
 				self.needs('0.7.2', 'Audio: volume in dB')
-				return self.send(`${stripPath(e.options.strip)}/db`, dbArg(e.options.db))
+				return self.send(`${stripPath(e.options.strip)}/db`, dbArg(e.options.db), ctx)
 			},
 		},
 		audio_send: {
@@ -227,30 +302,31 @@ module.exports = function (self) {
 				dd('aux', 'To aux', C.auxes),
 				num('db', 'Send level (dB, -60 = off)', 0, -60, 6, 0.5),
 			],
-			callback: (e) => {
+			callback: (e, ctx) => {
 				self.needs('0.7.2', 'Audio: send to an aux')
-				return self.send(`${stripPath(e.options.strip)}/send/${e.options.aux}/db`, dbArg(e.options.db))
+				return self.send(`${stripPath(e.options.strip)}/send/${e.options.aux}/db`, dbArg(e.options.db), ctx)
 			},
 		},
 		audio_fx: {
 			name: 'Audio: effect on / off (Rio 0.7.2)',
 			options: [dd('fx', 'Audio effect', C.effects), onoff],
-			callback: (e) => {
+			callback: (e, ctx) => {
 				self.needs('0.7.2', 'Audio: effect on / off')
 				return self.send(
 					`/rio/audio/fx/${e.options.fx}`,
 					e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0,
+					ctx,
 				)
 			},
 		},
 		audio_mute: {
 			name: 'Audio: mute a strip',
 			options: [dd('strip', 'Strip', C.strips, 'master'), onoff],
-			callback: (e) => {
+			callback: (e, ctx) => {
 				const s = stripState(st(), e.options.strip)
 				const v = e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0
 				if (v !== undefined && s && !!s.mute === (v === 1)) return
-				return self.send(`${stripPath(e.options.strip)}/mute`, v)
+				return self.send(`${stripPath(e.options.strip)}/mute`, v, ctx)
 			},
 		},
 		audio_pfl: {
@@ -264,18 +340,23 @@ module.exports = function (self) {
 				),
 				onoff,
 			],
-			callback: (e) =>
+			callback: (e, ctx) =>
 				self.send(
 					`${stripPath(e.options.strip)}/pfl`,
 					e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0,
+					ctx,
 				),
 		},
 		// Rio 0.7 : tap tempo des delays (press the button in rhythm, the delay time follows)
 		audio_delay_tap: {
 			name: 'Audio: delay tap tempo (Rio 0.7)',
 			options: [dd('delay', 'Delay', C.delays, 'all')],
-			callback: (e) =>
-				self.send(e.options.delay === 'all' ? '/rio/audio/delay/tap' : `/rio/audio/delay/${e.options.delay}/tap`),
+			callback: (e, ctx) =>
+				self.send(
+					e.options.delay === 'all' ? '/rio/audio/delay/tap' : `/rio/audio/delay/${e.options.delay}/tap`,
+					undefined,
+					ctx,
+				),
 		},
 
 		// ---- timeline
@@ -287,25 +368,25 @@ module.exports = function (self) {
 		tl_select_play: {
 			name: 'Timeline: select and play timeline n',
 			options: [dd('tl', 'Timeline', C.timelines)],
-			callback: (e) => self.send(`/rio/timeline/${e.options.tl}/play`),
+			callback: (e, ctx) => self.send(`/rio/timeline/${e.options.tl}/play`, undefined, ctx),
 		},
 		tl_take: {
 			name: 'Timeline: switch from the deck to timeline n (live, no cut)',
 			options: [dd('tl', 'Timeline', C.timelines), num('from', 'From (seconds)', 0, 0, 86400)],
-			callback: (e) => self.send(`/rio/timeline/${e.options.tl}/take`, e.options.from || undefined),
+			callback: (e, ctx) => self.send(`/rio/timeline/${e.options.tl}/take`, e.options.from || undefined, ctx),
 		},
 		tl_seek: {
 			name: 'Timeline: go to a second',
 			options: [num('t', 'Time (seconds)', 0, 0, 86400, 0.1)],
-			callback: (e) => self.send('/rio/timeline/seek', e.options.t),
+			callback: (e, ctx) => self.send('/rio/timeline/seek', e.options.t, ctx),
 		},
 		encart: {
 			name: 'Director view: inset message',
-			options: [{ type: 'textinput', id: 'text', label: 'Message (empty = clear)', default: '' }],
-			callback: (e) =>
+			options: [{ type: 'textinput', id: 'text', label: 'Message (empty = clear)', default: '', useVariables: true }],
+			callback: (e, ctx) =>
 				String(e.options.text || '').trim()
-					? self.send('/rio/encart', String(e.options.text))
-					: self.send('/rio/encart/clear'),
+					? self.send('/rio/encart', String(e.options.text), ctx)
+					: self.send('/rio/encart/clear', undefined, ctx),
 		},
 
 		// ---- sources
@@ -318,6 +399,7 @@ module.exports = function (self) {
 					id: 'cmd',
 					label: 'Command',
 					default: 'toggle',
+					disableAutoExpression: true,
 					choices: [
 						{ id: 'toggle', label: 'Start / pause' },
 						{ id: 'start', label: 'Start' },
@@ -327,7 +409,7 @@ module.exports = function (self) {
 					],
 				},
 			],
-			callback: (e) => self.send(`/rio/clock/${e.options.clock}/${e.options.cmd}`),
+			callback: (e, ctx) => self.send(`/rio/clock/${e.options.clock}/${e.options.cmd}`, undefined, ctx),
 		},
 		text_step: {
 			name: 'Text source: next / previous text',
@@ -338,27 +420,40 @@ module.exports = function (self) {
 					id: 'dir',
 					label: 'Direction',
 					default: 'next',
+					disableAutoExpression: true,
 					choices: [
 						{ id: 'next', label: 'Next' },
 						{ id: 'prev', label: 'Previous' },
 					],
 				},
 			],
-			callback: (e) => self.send(`/rio/text/${e.options.text}/${e.options.dir}`),
+			callback: (e, ctx) => self.send(`/rio/text/${e.options.text}/${e.options.dir}`, undefined, ctx),
 		},
 		text_item: {
 			name: 'Text source: show text k',
 			options: [dd('text', 'Text source', C.texts), num('item', 'Text number', 1, 1, 999)],
-			callback: (e) => self.send(`/rio/text/${e.options.text}/item/${e.options.item}`),
+			callback: (e, ctx) => self.send(`/rio/text/${e.options.text}/item/${e.options.item}`, undefined, ctx),
 		},
 		pdf: {
-			name: 'PDF on screen: page',
+			name: 'PDF: page (the PDF on screen, or the PDF of a cell)',
+			description:
+				'Layer and column of the PDF in the deck (on air, or waiting in the Preview), for a show with several PDF; 0 = the PDF on screen (top layer).',
 			options: [
+				// Rio 0.7.5: which PDF — 0 / 0 = the PDF on screen, as before
+				dd(
+					'layer',
+					'Layer of the PDF (0 = the PDF on screen)',
+					[{ id: '0', label: '0. The PDF on screen' }, ...C.layers],
+					'0',
+				),
+				dd('column', 'Column of the PDF', [{ id: '0', label: '0. —' }, ...C.columns], '0'),
 				{
 					type: 'dropdown',
 					id: 'cmd',
 					label: 'Page',
 					default: 'next',
+					// read by the visibility rule of "Page number": cannot be an expression (review M1)
+					disableAutoExpression: true,
 					choices: [
 						{ id: 'next', label: 'Next' },
 						{ id: 'prev', label: 'Previous' },
@@ -369,15 +464,24 @@ module.exports = function (self) {
 				},
 				{ ...num('page', 'Page number', 1, 1, 9999), isVisibleExpression: '$(options:cmd) == "page"' },
 			],
-			callback: (e) =>
-				self.send(e.options.cmd === 'page' ? `/rio/pdf/page/${e.options.page}` : `/rio/pdf/${e.options.cmd}`),
+			callback: (e, ctx) => {
+				const o = e.options
+				const l = parseInt(o.layer, 10) || 0
+				const c = parseInt(o.column, 10) || 0
+				const end = o.cmd === 'page' ? `page/${o.page}` : o.cmd
+				if (l > 0 && c > 0) {
+					if (self.state && !self.state.monitors) self.needs('0.7.5', 'PDF of a deck cell')
+					return self.send(`/rio/pdf/${l}/${c}/${end}`, undefined, ctx)
+				}
+				return self.send(`/rio/pdf/${end}`, undefined, ctx)
+			},
 		},
 
 		// ---- tempo
 		bpm_set: {
 			name: 'Tempo: set BPM',
 			options: [num('bpm', 'BPM', 120, 20, 300, 0.1)],
-			callback: (e) => self.send('/rio/bpm', e.options.bpm),
+			callback: (e, ctx) => self.send('/rio/bpm', e.options.bpm, ctx),
 		},
 		bpm_tap: simple('Tempo: tap', '/rio/bpm/tap'),
 		bpm_half: simple('Tempo: ÷2', '/rio/bpm/half'),
@@ -389,14 +493,14 @@ module.exports = function (self) {
 			name: 'Custom command (Rio address)',
 			description: 'Any address of Rio’s OSC / HTTP API (Rio › Options › Companion), e.g. /rio/layer/2/clear',
 			options: [
-				{ type: 'textinput', id: 'path', label: 'Address', default: '/rio/go' },
-				{ type: 'textinput', id: 'value', label: 'Value (optional)', default: '' },
+				{ type: 'textinput', id: 'path', label: 'Address', default: '/rio/go', useVariables: true },
+				{ type: 'textinput', id: 'value', label: 'Value (optional)', default: '', useVariables: true },
 			],
-			callback: (e) => {
+			callback: (e, ctx) => {
 				let p = String(e.options.path || '').trim()
 				if (!p.startsWith('/')) p = '/' + p
 				if (!p.startsWith('/rio')) p = '/rio' + p
-				return self.send(p, e.options.value === '' ? undefined : e.options.value)
+				return self.send(p, e.options.value === '' ? undefined : e.options.value, ctx)
 			},
 		},
 	})

@@ -5,8 +5,11 @@ const GREEN = 0x1f8a3e
 const RED = 0xc0392b
 const YELLOW = 0xc99a06
 const BLUE = 0x1e5fb3
+const VIOLET = 0x7b3fc4 // a monitor watches this cell (Monitor button)
 const BLACK = 0x000000
 const WHITE = 0xffffff
+const DIM = 0x9aa0a6 // media name on a cell that is not playing
+const EMPTY = 0x5f6368 // empty cell
 
 module.exports = function (self) {
 	const C = choices(self)
@@ -18,6 +21,8 @@ module.exports = function (self) {
 		choices: list,
 		default: def ?? (list[0] && list[0].id) ?? '1',
 		allowCustom: true,
+		// an expression (e.g. $(local:layer) on the Media button) may give a number not in the list yet
+		allowInvalidValues: true,
 	})
 	const layer = (n) => st() && st().layers.find((l) => String(l.n) === String(n))
 	const bool = (name, defaultStyle, options, fn) => ({
@@ -29,6 +34,126 @@ module.exports = function (self) {
 	})
 
 	self.setFeedbackDefinitions({
+		// Rio 0.7.5: the look of the Media button — blue in the Preview, green on air, black when not
+		// playing; the media name written on the button (cells of /rio/status)
+		media_state: {
+			type: 'advanced',
+			name: 'Deck: media look (layer × column)',
+			description:
+				'Colour of the button: on air (program), waiting in the Preview, or not playing; the name of the media on the button (Rio 0.7.5).',
+			affectedProperties: ['text', 'color', 'bgcolor'],
+			options: [
+				dd('layer', 'Layer', C.layers),
+				dd('column', 'Column', C.columns),
+				{ type: 'colorpicker', id: 'program', label: 'On air (program)', default: GREEN },
+				{ type: 'colorpicker', id: 'preview', label: 'In the Preview', default: BLUE },
+				{ type: 'colorpicker', id: 'idle', label: 'Not playing', default: BLACK },
+				{ type: 'checkbox', id: 'name', label: 'Write the media name on the button', default: true },
+				{
+					type: 'dropdown',
+					id: 'press',
+					label: 'Mark on the button (what a press does)',
+					default: 'play',
+					allowInvalidValues: true,
+					choices: [
+						{ id: 'play', label: 'None (play now)' },
+						{ id: 'preview', label: 'PV (Preview)' },
+						{ id: 'next', label: 'NEXT (next loop start)' },
+					],
+				},
+			],
+			callback: (fb) => {
+				const s = st()
+				if (!s) return {}
+				const o = fb.options
+				const l = String(o.layer).trim()
+				const c = parseInt(o.column, 10)
+				const L = layer(l)
+				// a Preview / next-loop button is marked on its first line: PV, NEXT
+				const p = String(o.press ?? '')
+					.trim()
+					.toLowerCase()
+				const mark = p === 'preview' ? 'PV\n' : p === 'next' ? 'NEXT\n' : ''
+				const onAir = !!(L && L.playing && String(L.column) === String(c))
+				const inPv = (s.preview || []).some((p) => String(p.layer) === l && String(p.column) === String(c))
+				const r = { bgcolor: onAir ? o.program : inPv ? o.preview : o.idle, color: onAir || inPv ? WHITE : DIM }
+				if (o.name) {
+					if (L && Array.isArray(L.cells)) {
+						const name = c >= 1 ? L.cells[c - 1] : ''
+						if (name) r.text = mark + name
+						else {
+							r.text = mark + '—'
+							r.color = EMPTY
+						}
+					} else {
+						// Rio before 0.7.5 (no names), or a layer that does not exist
+						if (L) self.needs('0.7.5', 'Media button: the media name')
+						r.text = `${mark}L${l}·C${o.column}`
+					}
+				}
+				return r
+			},
+		},
+		// Rio 0.7.5: the look of the Monitor button — violet while this monitor watches this cell
+		monitor_state: {
+			type: 'advanced',
+			name: 'Monitor: watches this cell (monitor × layer × column)',
+			description: 'Violet while the monitor shows this deck cell; the name of the media on the button (Rio 0.7.5).',
+			affectedProperties: ['text', 'color', 'bgcolor'],
+			options: [
+				dd('monitor', 'Monitor', C.monitors),
+				dd('layer', 'Layer', C.layers),
+				dd('column', 'Column', C.columns),
+				{ type: 'colorpicker', id: 'on', label: 'Watched by the monitor', default: VIOLET },
+				{ type: 'colorpicker', id: 'idle', label: 'Not watched', default: BLACK },
+				{ type: 'checkbox', id: 'name', label: 'Write the media name on the button', default: true },
+			],
+			callback: (fb) => {
+				const s = st()
+				if (!s) return {}
+				const o = fb.options
+				const l = String(o.layer).trim()
+				const c = parseInt(o.column, 10)
+				const M = (s.monitors || []).find((m) => String(m.n) === String(o.monitor).trim())
+				const on = !!(M && M.watch === 'cell' && String(M.layer) === l && M.column === c)
+				const r = { bgcolor: on ? o.on : o.idle, color: on ? WHITE : DIM }
+				if (o.name) {
+					const L = layer(l)
+					const name = L && Array.isArray(L.cells) && c >= 1 ? L.cells[c - 1] : ''
+					r.text = `M${o.monitor}\n${name || `L${l}·C${o.column}`}`
+					if (L && Array.isArray(L.cells) && !name) r.color = EMPTY
+				}
+				return r
+			},
+		},
+		// Rio 0.7.5: which PDF a PDF button turns — its name under the arrow (layer × column; 0 = the PDF on screen)
+		pdf_look: {
+			type: 'advanced',
+			name: 'PDF: name of the PDF on the button (layer × column)',
+			description: 'Writes the name of the PDF of this cell under the first line (nothing for 0 = the PDF on screen).',
+			affectedProperties: ['text'],
+			options: [
+				dd(
+					'layer',
+					'Layer of the PDF (0 = the PDF on screen)',
+					[{ id: '0', label: '0. The PDF on screen' }, ...C.layers],
+					'0',
+				),
+				dd('column', 'Column of the PDF', [{ id: '0', label: '0. —' }, ...C.columns], '0'),
+				{ type: 'textinput', id: 'label', label: 'First line', default: 'PDF ▶' },
+			],
+			callback: (fb) => {
+				const s = st()
+				if (!s) return {}
+				const o = fb.options
+				const l = parseInt(o.layer, 10) || 0
+				const c = parseInt(o.column, 10) || 0
+				if (!(l > 0 && c > 0)) return { text: o.label }
+				const L = layer(l)
+				const name = L && Array.isArray(L.cells) ? L.cells[c - 1] : ''
+				return { text: `${o.label}\n${name || `L${l}·C${c}`}` }
+			},
+		},
 		connected: {
 			type: 'boolean',
 			name: 'Rio connected',
@@ -190,6 +315,7 @@ module.exports = function (self) {
 					id: 'what',
 					label: 'What',
 					default: 'cues',
+					disableAutoExpression: true,
 					choices: [
 						{ id: 'cues', label: 'What the cues play' },
 						{ id: 'clips', label: 'What the deck plays' },

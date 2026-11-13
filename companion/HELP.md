@@ -18,14 +18,15 @@ Same computer as Companion: keep `127.0.0.1`. Another computer: allow Rio in its
 
 - **GO**, GO back, GO next, Panic, FTB, Blackout
 - **Cues**: fire or stop a cue by its number (a cue of a group as numbered in Rio: 3.1, Rio 0.7.2); put the playhead on a cue without starting anything (Rio 0.7.2); pause / resume, restart what the cues play
-- **Deck**: play a clip (layer × column), now or at the next loop start (Rio 0.7.2); play a column; show a deck; pause / restart what the deck plays
+- **Deck**: **media (layer × column)** — on press: play now, add to / remove from the Preview, or play at the next loop start; play a clip (layer × column), now or at the next loop start (Rio 0.7.2); play a column; show a deck; pause / restart what the deck plays
+- **Monitor**: a monitor of Rio watches a deck cell (monitor × layer × column) — its camera live, or its media in a loop, without sound; nothing goes to the Preview or on air (Rio 0.7.5)
 - **Preview**: CUT, FADE; (Rio 0.7) SWAP with what is on air (with or without the layer fade), clear, add / remove a clip
 - **Layers**: clear, mute, solo, fade, opacity, live only, speed
 - **Timeline**: play, pause, stop, VALIDATE the hold, select and play, switch from the deck to a timeline (live), go to a second, back to the deck
 - **Director view**: inset message
 - **Audio**: volume (up to 200 % = +6 dB on buses, inputs and PFL; above 100 %: Rio 0.7.2), volume in dB (Rio 0.7.2), mute and PFL of the Master, of each bus (bus 1 = Media) and of each input; send level of a strip to an aux, SEND ON AUX (Rio 0.7.2); audio effect on / off (Rio 0.7.2); tap tempo of a delay effect, or of every delay (Rio 0.7)
 - **Stopwatches**: start, pause, start / pause, reset, restart from zero
-- **Text sources**: next / previous text, show text k — **PDF**: next, previous, first, last, page n
+- **Text sources**: next / previous text, show text k — **PDF**: next, previous, first, last, page n — of the PDF on screen (top layer), or of the PDF of a deck cell: layer × column, on air or waiting in the Preview (Rio 0.7.5)
 - **Tempo**: BPM, tap, ÷2, ×2, beat 1 — global speed — image master
 - **Video outputs**: all on / off; one output open / close (Rio 0.7.2)
 - **Custom command**: any address of the Rio API (Rio › Options › Companion)
@@ -34,12 +35,37 @@ Dropdowns list the names of your show (cues, layers, columns, effects, outputs�
 
 ### Feedbacks
 
+**Deck: media look (layer × column)** — the colour of the Media button: green on air (program), blue in the Preview, black when not playing (colours can be changed), and the name of the media written on the button (Rio 0.7.5; an older Rio shows `L2·C3`).
+
+**Monitor: watches this cell (monitor × layer × column)** — violet while the monitor shows this cell, black otherwise, with the name of the media (Rio 0.7.5).
+
 Cue running · cue is the next GO · layer playing · clip playing · layer muted / solo / live only · Preview not empty / something on a layer / this clip in the Preview · timeline playing / waiting for VALIDATE · audio strip muted / in PFL · audio effect on · stopwatch running / countdown finished · all outputs started · one output open · blackout · FTB · cues or deck paused · Rio connected.
 
 ### Variables
 
-`connected`, `rio_version`, `session`, `cue_playhead_number`, `cue_playhead_name`, `cue_next_number`, `cue_next_name`, `cues_running`, `timeline_name`, `timeline_time`, `timeline_remaining`, `timeline_state`, `timeline_hold`, `bpm`, `speed`, `master`, `sound`, `deck`, `preview`, `preview_count`, `blackout`, `ftb`, `outputs`, `pfl_volume`, and per item: `layer_<n>_clip`, `layer_<n>_remaining`, `layer_<n>_opacity`, `clock_<n>`, `clock_<n>_name`, `text_<n>`, `text_<n>_item`, `bus_<n>_volume`, `input_<n>_volume`.
+`connected`, `rio_version`, `session`, `cue_playhead_number`, `cue_playhead_name`, `cue_next_number`, `cue_next_name`, `cues_running`, `timeline_name`, `timeline_time`, `timeline_remaining`, `timeline_state`, `timeline_hold`, `bpm`, `speed`, `master`, `sound`, `deck`, `preview`, `preview_count`, `blackout`, `ftb`, `outputs`, `pfl_volume`, and per item: `layer_<n>_name` (follows a rename in Rio), `layer_<n>_clip`, `layer_<n>_remaining`, `layer_<n>_opacity`, `clock_<n>`, `clock_<n>_name`, `text_<n>`, `text_<n>_item`, `bus_<n>_volume`, `input_<n>_volume`.
 
 ### Presets
 
-Show control (with pause / restart of the cues and of the deck), Preview (CUT, FADE, SWAP, clear, what waits in it, one button per clip), timeline, one button per clip of the deck shown in Rio, layers (mute, clear, solo, fade, live only), audio desk (mute and PFL of every strip, TAP of the delays, every effect on / off), tempo, video outputs one by one, texts and PDF.
+Show control (with pause / restart of the cues and of the deck), Preview (CUT, FADE, SWAP, clear, what waits in it), timeline, deck, monitors, layers (mute, clear, solo, fade, live only — the layer name on the button follows a rename in Rio), audio desk (mute and PFL of every strip, TAP of the delays, every effect on / off), tempo, video outputs one by one, texts, PDF (previous / next page: set `layer` and `column` on the button to pick the PDF — 0 / 0 = the PDF on screen; its name is written on the button).
+
+### The Media button (deck)
+
+One preset for every media of the deck: **Deck › Media (layer × column)**, in three versions — play now, add to / remove from the Preview, play at the next loop start. Drop one on a button, click the button, then set **`layer`** and **`column`** under **Preset variables** (a button placed **Linked**, the default) or under **Local variables** (a button placed as a **Copy**). The action and the feedback both read them, so they are set once.
+
+- `press` says what a press does: `play`, `preview` or `next` — it can be changed on the button too.
+- Green: the media plays on air. Blue: it waits in the Preview. Black: not playing. `—`: empty cell.
+- The name of the media is written on the button and follows Rio (media replaced or renamed).
+- The column is a column of the deck shown in Rio. Layer 1 is the lowest layer of the deck in Rio, layer 2 the next one up… (shown as `#n` in the layer properties); renaming a layer does not change its number.
+
+**Deck › Column** works the same way, with one variable, `column`.
+
+A button placed with an older version of this module (before 1.1.0, or Media / Column buttons placed during its tests) has no Preset variables: delete it and drop the preset again.
+
+### The Monitor button
+
+**Monitors › Monitor (monitor × layer × column)**: to watch a camera (or any cell of the deck) on a monitor of Rio's control room without putting it in the Preview. Drop it on a button, then set **`monitor`**, **`layer`** and **`column`** under Preset variables (or Local variables for a copy), as for the Media button.
+
+- On press, the monitor shows what the cell holds: its live input, or its media in a loop, without sound. Nothing goes to the Preview or on air.
+- Violet: the monitor watches this cell. Black: it watches something else. The name of the media is written on the button.
+- Monitor 1 is the first monitor created in Rio (**Options › Monitors**), monitor 2 the second… The number is shown on each monitor (“Monitor 2”).

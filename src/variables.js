@@ -41,6 +41,7 @@ function definitions(st) {
 	}
 	if (!st) return d
 	for (const L of st.layers) {
+		d[`layer_${L.n}_name`] = { name: `Layer ${L.n}: name (follows a rename in Rio)` }
 		d[`layer_${L.n}_clip`] = { name: `Layer ${L.n} (${L.name}): clip playing` }
 		d[`layer_${L.n}_remaining`] = { name: `Layer ${L.n} (${L.name}): time remaining` }
 		d[`layer_${L.n}_opacity`] = { name: `Layer ${L.n} (${L.name}): opacity (%)` }
@@ -60,14 +61,35 @@ function definitions(st) {
 }
 
 function UpdateVariableDefinitions(self) {
-	self.setVariableDefinitions(definitions(self.state))
+	self.variableDefs = definitions(self.state)
+	self.setVariableDefinitions(self.variableDefs)
+	self.sentValues = {} // everything is sent again
 	UpdateVariableValues(self)
+}
+
+/** Sends only the variables whose value changed since the last call. */
+function sendChanged(self, v) {
+	const sent = self.sentValues || (self.sentValues = {})
+	const changed = {}
+	let any = false
+	for (const k of Object.keys(v)) {
+		if (sent[k] !== v[k]) {
+			changed[k] = v[k]
+			sent[k] = v[k]
+			any = true
+		}
+	}
+	if (any) self.setVariableValues(changed)
 }
 
 function UpdateVariableValues(self) {
 	const st = self.state
 	if (!st) {
-		self.setVariableValues({ connected: false })
+		// Rio gone: no frozen value that could look live (a countdown, the next cue…)
+		const v = {}
+		for (const k of Object.keys(self.variableDefs || definitions(null))) v[k] = ''
+		v.connected = false
+		sendChanged(self, v)
 		return
 	}
 	const T = st.timeline
@@ -98,6 +120,7 @@ function UpdateVariableValues(self) {
 		outputs: st.outputs ? 'on' : 'off',
 	}
 	for (const L of st.layers) {
+		v[`layer_${L.n}_name`] = L.name
 		v[`layer_${L.n}_clip`] = L.playing ? L.clip : ''
 		v[`layer_${L.n}_remaining`] = L.playing && L.remaining !== null ? fmt(L.remaining) : ''
 		v[`layer_${L.n}_opacity`] = pct(L.opacity)
@@ -112,7 +135,7 @@ function UpdateVariableValues(self) {
 	}
 	for (const b of st.audio.buses) v[`bus_${b.n}_volume`] = pct(b.volume)
 	for (const i of st.audio.inputs) v[`input_${i.n}_volume`] = pct(i.volume)
-	self.setVariableValues(v)
+	sendChanged(self, v)
 }
 
 module.exports = { UpdateVariableDefinitions, UpdateVariableValues }

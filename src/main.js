@@ -39,6 +39,9 @@ class RioInstance extends InstanceBase {
 		this.destroyed = false
 		this.statusSig = ''
 		this.warned = new Set()
+		this.kickTimer = null
+		this.lastText = '' // last /rio/status answer: identical → nothing to update
+		this.lastErr = ''
 	}
 
 	async init(config) {
@@ -58,6 +61,7 @@ class RioInstance extends InstanceBase {
 		this.stopPolling()
 		this.state = null
 		this.layoutSig = ''
+		this.lastText = ''
 		this.setStatus(InstanceStatus.Connecting)
 		this.startPolling()
 	}
@@ -108,23 +112,43 @@ class RioInstance extends InstanceBase {
 		return `http://${host}:${port}`
 	}
 
-	/** Sends a Rio command: path like '/rio/go', optional value (number or text). */
-	async send(path, value) {
+	/**
+	 * Sends a Rio command: path like '/rio/go', optional value (number or text).
+	 * `context`: the action callback context — its signal aborts the request when
+	 * the user aborts the running actions of the button.
+	 */
+	async send(path, value, context) {
 		if (this.destroyed) return
 		const url =
 			this.baseUrl() +
 			path +
 			(value !== undefined && value !== null && value !== '' ? `?v=${encodeURIComponent(value)}` : '')
+		const abort = context && context.signal
+		if (abort && abort.aborted) return
 		try {
-			const r = await fetch(url, { signal: AbortSignal.timeout(2000) })
+			const signal = abort ? AbortSignal.any([abort, AbortSignal.timeout(2000)]) : AbortSignal.timeout(2000)
+			const r = await fetch(url, { signal })
 			if (!r.ok) this.log('warn', `Rio answered ${r.status} to ${path}`)
 		} catch (e) {
 			if (this.destroyed) return
+			// aborted by Companion (button aborted): not a connection problem, no follow-up refresh
+			if (abort && abort.aborted) return
 			this.log('error', `Rio not reachable (${path}): ${e.message}`)
 			this.setStatus(InstanceStatus.ConnectionFailure, 'Rio not reachable')
 		}
 		// state right after a command, so the buttons follow at once
-		if (!this.destroyed) setTimeout(() => this.poll(), 80)
+		this.kick()
+	}
+
+	/** One state refresh shortly after a command (rapid presses fold into one). */
+	kick() {
+		if (this.kickTimer) clearTimeout(this.kickTimer)
+		this.kickTimer = null
+		if (this.destroyed) return
+		this.kickTimer = setTimeout(() => {
+			this.kickTimer = null
+			this.poll()
+		}, 80)
 	}
 
 	startPolling() {
@@ -138,64 +162,97 @@ class RioInstance extends InstanceBase {
 	stopPolling() {
 		if (this.pollTimer) clearInterval(this.pollTimer)
 		this.pollTimer = null
+		if (this.kickTimer) clearTimeout(this.kickTimer)
+		this.kickTimer = null
+	}
+
+	/** No state any more: every variable emptied, feedbacks off, status shown. */
+	lost(status, message) {
+		this.state = null
+		this.lastText = ''
+		this.setStatus(status, message)
+		UpdateVariableValues(this)
+		this.checkAllFeedbacks()
 	}
 
 	async poll() {
 		if (this.polling || this.destroyed) return
 		this.polling = true
 		try {
-			const r = await fetch(this.baseUrl() + '/rio/status', { signal: AbortSignal.timeout(1500) })
-			const text = await r.text()
-			if (this.destroyed) return
-			let st
+			// 1. network only: a failure here means Rio is not reachable
+			let text
 			try {
-				st = JSON.parse(text)
+				const r = await fetch(this.baseUrl() + '/rio/status', { signal: AbortSignal.timeout(1500) })
+				text = await r.text()
 			} catch (e) {
-				st = null
-			}
-			if (!st || typeof st !== 'object' || !st.go) {
-				this.setStatus(InstanceStatus.UnknownWarning, 'Rio answers but gives no state: update Rio to 0.6 or later')
-				this.state = null
+				if (this.destroyed) return
+				this.failures++
+				// once per outage, not 4 times a second while Rio is closed
+				if (this.failures === 1) this.log('debug', `Rio state request failed: ${e.message}`)
+				if (this.failures >= 2)
+					this.lost(InstanceStatus.ConnectionFailure, 'Rio not reachable — is Rio open, with HTTP enabled?')
 				return
 			}
-			this.failures = 0
-			this.state = st
-			this.setStatus(InstanceStatus.Ok)
-			// cue list, layers, stopwatches, effects… changed: dropdowns and presets follow
-			const names = (list) => (list || []).map((x) => x.name)
-			const sig = JSON.stringify([
-				st.cues.map((c) => [c.number, c.name]),
-				st.layers.map((l) => l.name),
-				st.deck.name,
-				st.deck.columns,
-				st.timelines,
-				names(st.clocks),
-				names(st.texts),
-				names(st.audio.buses),
-				names(st.audio.inputs),
-				names(st.audio.delays),
-				names(st.audio.effects),
-				names(st.audio.auxes),
-				names(st.outputList),
-			])
-			if (sig !== this.layoutSig) {
-				this.layoutSig = sig
-				this.updateDefinitions()
-			}
-			UpdateVariableValues(this)
-			this.checkAllFeedbacks()
-		} catch (e) {
 			if (this.destroyed) return
-			this.failures++
-			if (this.failures >= 2) {
-				this.state = null
-				this.setStatus(InstanceStatus.ConnectionFailure, 'Rio not reachable — is Rio open, with HTTP enabled?')
-				UpdateVariableValues(this)
-				this.checkAllFeedbacks()
+			this.failures = 0
+			// Rio idle: same answer as last time, nothing to update
+			if (this.state && text === this.lastText) return
+			// 2. the state itself: an error here is a bug or an unexpected answer, not the network
+			try {
+				this.applyState(text)
+			} catch (e) {
+				this.lastText = text
+				const msg = (e && e.message) || String(e)
+				if (msg !== this.lastErr) {
+					this.lastErr = msg
+					this.log('error', `Rio state not understood: ${msg}`)
+				}
+				this.setStatus(InstanceStatus.UnknownWarning, 'Unexpected state from Rio')
 			}
 		} finally {
 			this.polling = false
 		}
+	}
+
+	applyState(text) {
+		let st
+		try {
+			st = JSON.parse(text)
+		} catch (e) {
+			st = null
+		}
+		if (!st || typeof st !== 'object' || !st.go) {
+			this.lost(InstanceStatus.UnknownWarning, 'Rio answers but gives no state: update Rio to 0.6 or later')
+			return
+		}
+		this.state = st
+		this.lastText = text
+		// cue list, layers, stopwatches, effects… changed: dropdowns and presets follow
+		const names = (list) => (list || []).map((x) => x.name)
+		const sig = JSON.stringify([
+			st.cues.map((c) => [c.number, c.name]),
+			st.layers.map((l) => [l.n, l.name]),
+			st.deck.name,
+			st.deck.columns,
+			st.timelines,
+			names(st.clocks),
+			names(st.texts),
+			names(st.audio.buses),
+			names(st.audio.inputs),
+			names(st.audio.delays),
+			names(st.audio.effects),
+			names(st.audio.auxes),
+			names(st.outputList),
+			(st.monitors || []).length,
+		])
+		if (sig !== this.layoutSig) {
+			this.updateDefinitions()
+			this.layoutSig = sig // only once the definitions are built (an error retries them)
+		}
+		UpdateVariableValues(this)
+		this.checkAllFeedbacks()
+		this.lastErr = ''
+		this.setStatus(InstanceStatus.Ok)
 	}
 
 	updateDefinitions() {

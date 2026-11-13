@@ -1,12 +1,14 @@
-// Ready-made buttons: show control, timeline, deck (one button per clip of the
-// current deck), layers, audio desk, stopwatches. Built from the state of Rio, so
-// they follow the show.
+// Ready-made buttons: show control, Preview, timeline, deck (ONE Media button and
+// ONE Column button: the layer / column are local variables of the button), layers,
+// audio desk, stopwatches. Built from the state of Rio, so they follow the show;
+// layer names are variables, so a button already placed follows a rename in Rio.
 
 const ORANGE = 0xf97948
 const GREEN = 0x1f8a3e
 const RED = 0xc0392b
 const YELLOW = 0xc99a06
 const BLUE = 0x1e5fb3
+const VIOLET = 0x7b3fc4
 const DARK = 0x1b1f26
 const BLACK = 0x000000
 const WHITE = 0xffffff
@@ -87,26 +89,6 @@ module.exports = function (self) {
 		'pv_show',
 		btn('Preview: what waits in it', 'PREVIEW\n' + v('preview'), [], [], { size: '7', bgcolor: BLACK, color: ORANGE }),
 	)
-	if (st && st.layers.length && st.deck.columns.length) {
-		for (const L of [...st.layers].reverse()) {
-			st.deck.columns.forEach((c, i) => {
-				const o = { layer: String(L.n), column: String(i + 1) }
-				add(
-					pv,
-					`pv_clip_${L.n}_${i + 1}`,
-					btn(
-						`Preview ${L.name} × ${c}`,
-						`PV\n${L.name}\n${c}`,
-						[act('preview_clip', o)],
-						[fb('preview_clip', o, { bgcolor: ORANGE, color: BLACK })],
-						{
-							size: '7',
-						},
-					),
-				)
-			})
-		}
-	}
 	sections.push({ id: 'preview', name: 'Preview', definitions: pv })
 
 	// ---- timeline
@@ -136,34 +118,127 @@ module.exports = function (self) {
 	add(tl, 'tl_switch', btn('Back to the deck', 'TO\nDECK', [act('tl_switch')]))
 	sections.push({ id: 'timeline', name: 'Timeline', definitions: tl })
 
-	// ---- deck: one button per clip of the deck shown in Rio
-	if (st && st.layers.length && st.deck.columns.length) {
-		const deck = []
-		for (const L of [...st.layers].reverse()) {
-			st.deck.columns.forEach((c, i) => {
-				const o = { layer: String(L.n), column: String(i + 1) }
-				add(
-					deck,
-					`clip_${L.n}_${i + 1}`,
-					btn(`${L.name} × ${c}`, `${L.name}\n${c}`, [act('clip', o)], [fb('clip_playing', o, { bgcolor: GREEN })], {
-						size: '14',
-					}),
-				)
-			})
-		}
-		st.deck.columns.forEach((c, i) => {
-			add(
-				deck,
-				`column_${i + 1}`,
-				btn(`Column ${c}`, `▶ ${c}`, [act('column', { column: String(i + 1) })], [], {
-					bgcolor: ORANGE,
-					color: BLACK,
-					size: '14',
-				}),
-			)
-		})
-		sections.push({ id: 'deck', name: `Deck — ${st.deck.name}`, definitions: deck })
-	}
+	// ---- deck: ONE Media button (and ONE Column button) instead of one preset per clip.
+	// The layer, the column and what a press does are local variables of the button
+	// ($(local:layer), $(local:column), $(local:press)), read by the action AND the feedback.
+	const deck = []
+	const local = (name) => ({ isExpression: true, value: `$(local:${name})` })
+	const localVar = (name, headline) => ({ variableType: 'simple', variableName: name, startupValue: 1, headline })
+	add(deck, 'media', {
+		type: 'simple',
+		name: 'Media (layer × column): blue in the Preview, green on air',
+		keywords: ['media', 'clip', 'cell', 'deck', 'layer', 'column', 'preview', 'program'],
+		style: { text: '$(local:press)\nL$(local:layer)·C$(local:column)', size: '14', color: WHITE, bgcolor: BLACK },
+		steps: [
+			{ down: [act('media', { layer: local('layer'), column: local('column'), press: local('press') })], up: [] },
+		],
+		feedbacks: [
+			{
+				feedbackId: 'media_state',
+				options: {
+					layer: local('layer'),
+					column: local('column'),
+					program: GREEN,
+					preview: BLUE,
+					idle: BLACK,
+					name: true,
+					press: local('press'),
+				},
+			},
+		],
+		localVariables: [
+			localVar('layer', 'Layer number in Rio'),
+			localVar('column', 'Column number of the deck shown in Rio'),
+			{
+				variableType: 'simple',
+				variableName: 'press',
+				startupValue: 'play',
+				headline: 'On press: play (now), preview (add to / remove from the Preview) or next (next loop start)',
+			},
+		],
+	})
+	add(deck, 'column', {
+		type: 'simple',
+		name: 'Column: play a whole column',
+		keywords: ['column', 'deck'],
+		style: { text: '▶ COL\n$(local:column)', size: '14', color: BLACK, bgcolor: ORANGE },
+		steps: [{ down: [act('column', { column: local('column') })], up: [] }],
+		feedbacks: [],
+		localVariables: [localVar('column', 'Column number of the deck shown in Rio')],
+	})
+	// Placed as TEMPLATE groups (one button each): Companion 5.1 places presets “linked”, and a linked
+	// button only lets the user change the variables a template gave it — a simple preset gives none,
+	// so the layer / column could not be set at all. With a template group, the linked button shows
+	// editable `layer` / `column` fields (and a copied button gets them as its local variables).
+	const single = (id, name, variable, common) => ({
+		id,
+		type: 'template',
+		name,
+		presetId: id,
+		templateVariableName: variable,
+		templateValues: [{ value: 1 }],
+		...(common ? { commonVariableValues: common } : {}),
+	})
+	sections.push({
+		id: 'deck',
+		name: 'Deck',
+		definitions: [
+			{
+				id: 'media',
+				type: 'template',
+				name: 'Media (layer × column)',
+				presetId: 'media',
+				templateVariableName: 'press',
+				templateValues: [
+					{ name: 'Media: play now', value: 'play' },
+					{ name: 'Media: add to / remove from the Preview', value: 'preview' },
+					{ name: 'Media: play at the next loop start', value: 'next' },
+				],
+				commonVariableValues: { layer: 1, column: 1 },
+			},
+			single('column', 'Column', 'column'),
+		],
+	})
+
+	// ---- monitors (Rio 0.7.5): ONE Monitor button — monitor, layer and column are local variables;
+	// the monitor shows the cell (camera live, or the media in a loop), never the Preview or on air
+	const mon = []
+	add(mon, 'monitor', {
+		type: 'simple',
+		name: 'Monitor (monitor × layer × column): violet while the monitor watches the cell',
+		keywords: ['monitor', 'camera', 'input', 'watch', 'cell', 'deck', 'layer', 'column'],
+		style: { text: 'M$(local:monitor)\nL$(local:layer)·C$(local:column)', size: '14', color: WHITE, bgcolor: BLACK },
+		previewStyle: { text: 'Monitor', bgcolor: VIOLET },
+		steps: [
+			{
+				down: [act('monitor', { monitor: local('monitor'), layer: local('layer'), column: local('column') })],
+				up: [],
+			},
+		],
+		feedbacks: [
+			{
+				feedbackId: 'monitor_state',
+				options: {
+					monitor: local('monitor'),
+					layer: local('layer'),
+					column: local('column'),
+					on: VIOLET,
+					idle: BLACK,
+					name: true,
+				},
+			},
+		],
+		localVariables: [
+			localVar('monitor', 'Monitor number in Rio (1 = the first one created)'),
+			localVar('layer', 'Layer number in Rio'),
+			localVar('column', 'Column number of the deck shown in Rio'),
+		],
+	})
+	sections.push({
+		id: 'monitors',
+		name: 'Monitors',
+		definitions: [single('monitor', 'Monitor (monitor × layer × column)', 'monitor', { layer: 1, column: 1 })],
+	})
 
 	// ---- layers
 	if (st && st.layers.length) {
@@ -175,7 +250,7 @@ module.exports = function (self) {
 				`layer_mute_${L.n}`,
 				btn(
 					`Mute ${L.name}`,
-					`M\n${L.name}`,
+					'M\n' + v(`layer_${L.n}_name`),
 					[act('layer_mute', { ...o, mode: 'toggle' })],
 					[fb('layer_mute', o, { bgcolor: RED })],
 					{ size: '14' },
@@ -184,28 +259,38 @@ module.exports = function (self) {
 			add(
 				lay,
 				`layer_clear_${L.n}`,
-				btn(`Clear ${L.name}`, `✕\n${L.name}`, [act('layer_clear', o)], [fb('layer_playing', o, { bgcolor: GREEN })], {
-					size: '14',
-				}),
+				btn(
+					`Clear ${L.name}`,
+					'✕\n' + v(`layer_${L.n}_name`),
+					[act('layer_clear', o)],
+					[fb('layer_playing', o, { bgcolor: GREEN })],
+					{
+						size: '14',
+					},
+				),
 			)
 			add(
 				lay,
 				`layer_solo_${L.n}`,
 				btn(
 					`Solo ${L.name}`,
-					`S\n${L.name}`,
+					'S\n' + v(`layer_${L.n}_name`),
 					[act('layer_solo', { ...o, mode: 'toggle' })],
 					[fb('layer_solo', o, { bgcolor: YELLOW, color: BLACK })],
 					{ size: '14' },
 				),
 			)
-			add(lay, `layer_fade_${L.n}`, btn(`Fade ${L.name}`, `F\n${L.name}`, [act('layer_fade', o)], [], { size: '14' }))
+			add(
+				lay,
+				`layer_fade_${L.n}`,
+				btn(`Fade ${L.name}`, 'F\n' + v(`layer_${L.n}_name`), [act('layer_fade', o)], [], { size: '14' }),
+			)
 			add(
 				lay,
 				`layer_live_${L.n}`,
 				btn(
 					`Live only ${L.name}`,
-					`⊘ LIVE\n${L.name}`,
+					'⊘ LIVE\n' + v(`layer_${L.n}_name`),
 					[act('layer_live_only', { ...o, mode: 'toggle' })],
 					[fb('layer_live_only', o, { bgcolor: YELLOW, color: BLACK })],
 					{ size: '14' },
@@ -323,9 +408,50 @@ module.exports = function (self) {
 				btn(`${t.name}: next text`, `${t.name}\n▶`, [act('text_step', { ...o, dir: 'next' })], [], { size: '14' }),
 			)
 		}
-	add(txt, 'pdf_prev', btn('PDF: previous page', 'PDF\n◀', [act('pdf', { cmd: 'prev' })]))
-	add(txt, 'pdf_next', btn('PDF: next page', 'PDF\n▶', [act('pdf', { cmd: 'next' })]))
-	sections.push({ id: 'texts', name: 'Texts and PDF', definitions: txt })
+	// PDF (Rio 0.7.5): which PDF = layer / column variables of the button (0 / 0 = the PDF on screen),
+	// editable on a linked button (template group, see the deck); its name is written on the button
+	const pdfBtn = (dir, arrow) => ({
+		type: 'simple',
+		name: `PDF: ${dir === 'prev' ? 'previous' : 'next'} page (layer × column, 0 = the PDF on screen)`,
+		keywords: ['pdf', 'page', dir],
+		style: { text: `PDF ${arrow}`, size: '14', color: WHITE, bgcolor: DARK },
+		steps: [{ down: [act('pdf', { layer: local('layer'), column: local('column'), cmd: dir })], up: [] }],
+		feedbacks: [
+			{ feedbackId: 'pdf_look', options: { layer: local('layer'), column: local('column'), label: `PDF ${arrow}` } },
+		],
+		localVariables: [
+			{
+				variableType: 'simple',
+				variableName: 'layer',
+				startupValue: 0,
+				headline: 'Layer of the PDF in Rio (0 = the PDF on screen, top layer)',
+			},
+			{
+				variableType: 'simple',
+				variableName: 'column',
+				startupValue: 0,
+				headline: 'Column of the PDF in the deck shown in Rio',
+			},
+		],
+	})
+	presets.pdf_prev = pdfBtn('prev', '◀')
+	presets.pdf_next = pdfBtn('next', '▶')
+	const pdfGroup = (id, name) => ({
+		id,
+		type: 'template',
+		name,
+		presetId: id,
+		templateVariableName: 'layer',
+		templateValues: [{ value: 0 }],
+		commonVariableValues: { column: 0 },
+	})
+	const textIds = txt
+	if (textIds.length) sections.push({ id: 'texts', name: 'Texts', definitions: textIds })
+	sections.push({
+		id: 'pdf',
+		name: 'PDF',
+		definitions: [pdfGroup('pdf_prev', 'PDF: previous page'), pdfGroup('pdf_next', 'PDF: next page')],
+	})
 
 	// ---- stopwatches
 	if (st && st.clocks.length) {
