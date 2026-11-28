@@ -1,7 +1,7 @@
 {
 	"name": "holboxdesign-rio",
-	"version": "1.1.0",
-	"description": "Bitfocus Companion module for Rio, the live video software by Holbox Design (deck, cue list, timeline, audio desk, stopwatches)",
+	"version": "1.2.0",
+	"description": "Bitfocus Companion module for Rio, the live video software by Holbox Design (deck, cue list, Plate, timeline, audio desk, stopwatches)",
 	"main": "src/main.js",
 	"scripts": {
 		"format": "prettier -w .",

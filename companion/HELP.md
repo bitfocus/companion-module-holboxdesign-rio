@@ -1,6 +1,6 @@
 ## Holbox Design — Rio
 
-Controls **Rio**, the live video software by Holbox Design: deck of clips, cue list, Preview, timeline, audio desk, stopwatches, texts and outputs.
+Controls **Rio**, the live video software by Holbox Design: deck of clips, cue list, Preview, Plate, timeline, audio desk, stopwatches, texts and outputs.
 
 Rio for Windows and macOS: [holboxdesign.com/rio](https://holboxdesign.com/rio) — API reference: [holboxdesign.com/rio#api](https://holboxdesign.com/rio#api).
 
@@ -27,6 +27,7 @@ Same computer as Companion: keep `127.0.0.1`. Another computer: allow Rio in its
 - **Audio**: volume (up to 200 % = +6 dB on buses, inputs and PFL; above 100 %: Rio 0.7.2), volume in dB (Rio 0.7.2), mute and PFL of the Master, of each bus (bus 1 = Media) and of each input; send level of a strip to an aux, SEND ON AUX (Rio 0.7.2); audio effect on / off (Rio 0.7.2); tap tempo of a delay effect, or of every delay (Rio 0.7)
 - **Stopwatches**: start, pause, start / pause, reset, restart from zero
 - **Text sources**: next / previous text, show text k — **PDF**: next, previous, first, last, page n — of the PDF on screen (top layer), or of the PDF of a deck cell: layer × column, on air or waiting in the Preview (Rio 0.7.5)
+- **Plate** (Rio 0.7.6): send live (cut), send live with a fade (the duration set in Rio, or one set on the button), duration of the send fade (set, or add / remove), Direct on / off; **eye** of an element (staged: goes live with the next send) and **F** of an element (fades on air at once); the Plate's own **speed** (set, or multiply) and **BPM** (set, tap, ÷2, ×2, beat 1, take the BPM of the deck) — separate from the deck's
 - **Tempo**: BPM, tap, ÷2, ×2, beat 1 — global speed — image master
 - **Video outputs**: all on / off; one output open / close (Rio 0.7.2)
 - **Custom command**: any address of the Rio API (Rio › Options › Companion)
@@ -35,19 +36,25 @@ Dropdowns list the names of your show (cues, layers, columns, effects, outputs�
 
 ### Feedbacks
 
-**Deck: media look (layer × column)** — the colour of the Media button: green on air (program), blue in the Preview, black when not playing (colours can be changed), and the name of the media written on the button (Rio 0.7.5; an older Rio shows `L2·C3`).
+**Deck** (layer × column): media on air (green) · media waiting in the Preview (blue) · empty cell (grey text) — each with its own style, which can be changed or inverted — and **media name** (a value, used by the Media and Monitor buttons through `$(local:label)`; Rio 0.7.5, an older Rio gives `L2·C3`).
 
-**Monitor: watches this cell (monitor × layer × column)** — violet while the monitor shows this cell, black otherwise, with the name of the media (Rio 0.7.5).
+**Monitor: watches this cell (monitor × layer × column)** — violet while the monitor shows this cell (Rio 0.7.5). **PDF: name (layer × column)** — a value, used by the PDF buttons through `$(local:pdf)`.
+
+Media, Monitor and PDF buttons placed with module 1.1.0 keep working with their old feedbacks (at the end of the list, “— buttons placed with 1.1.0”); drop the preset again to get the new ones.
+
+**Plate** (Rio 0.7.6): changes waiting to be sent live (blinking, for the Send buttons) · Direct on · element hidden (eye) · element faded out (F) · the name of the element written on the button (follows a rename in Rio).
+
+**Tempo**: TAP flashes on each beat (of the deck, or of the Plate) · speed not ×1 (deck or Plate).
 
 Cue running · cue is the next GO · layer playing · clip playing · layer muted / solo / live only · Preview not empty / something on a layer / this clip in the Preview · timeline playing / waiting for VALIDATE · audio strip muted / in PFL · audio effect on · stopwatch running / countdown finished · all outputs started · one output open · blackout · FTB · cues or deck paused · Rio connected.
 
 ### Variables
 
-`connected`, `rio_version`, `session`, `cue_playhead_number`, `cue_playhead_name`, `cue_next_number`, `cue_next_name`, `cues_running`, `timeline_name`, `timeline_time`, `timeline_remaining`, `timeline_state`, `timeline_hold`, `bpm`, `speed`, `master`, `sound`, `deck`, `preview`, `preview_count`, `blackout`, `ftb`, `outputs`, `pfl_volume`, and per item: `layer_<n>_name` (follows a rename in Rio), `layer_<n>_clip`, `layer_<n>_remaining`, `layer_<n>_opacity`, `clock_<n>`, `clock_<n>_name`, `text_<n>`, `text_<n>_item`, `bus_<n>_volume`, `input_<n>_volume`.
+`connected`, `rio_version`, `session`, `cue_playhead_number`, `cue_playhead_name`, `cue_next_number`, `cue_next_name`, `cues_running`, `timeline_name`, `timeline_time`, `timeline_remaining`, `timeline_state`, `timeline_hold`, `bpm`, `speed`, `master`, `sound`, `deck`, `preview`, `preview_count`, `blackout`, `ftb`, `outputs`, `pfl_volume`, `plate_speed`, `plate_bpm`, `plate_fade`, `plate_pending`, `plate_direct`, and per item: `layer_<n>_name` (follows a rename in Rio), `layer_<n>_clip`, `layer_<n>_remaining`, `layer_<n>_opacity`, `clock_<n>`, `clock_<n>_name`, `text_<n>`, `text_<n>_item`, `bus_<n>_volume`, `input_<n>_volume`.
 
 ### Presets
 
-Show control (with pause / restart of the cues and of the deck), Preview (CUT, FADE, SWAP, clear, what waits in it), timeline, deck, monitors, layers (mute, clear, solo, fade, live only — the layer name on the button follows a rename in Rio), audio desk (mute and PFL of every strip, TAP of the delays, every effect on / off), tempo, video outputs one by one, texts, PDF (previous / next page: set `layer` and `column` on the button to pick the PDF — 0 / 0 = the PDF on screen; its name is written on the button).
+Show control (with pause / restart of the cues and of the deck), Preview (CUT, FADE, SWAP, clear, what waits in it), timeline, deck, monitors, layers (mute, clear, solo, fade, live only — the layer name on the button follows a rename in Rio), audio desk (mute and PFL of every strip, TAP of the delays, every effect on / off), tempo (TAP flashing on the beat, speed shown — ×1 on press), Plate (send live, send with a fade, fade ±0.5 s, Direct, speed, BPM: TAP flashing on the Plate's beat, ÷2, ×2, beat 1, take the deck's BPM), Plate elements (eye and F of each element, with its name), video outputs one by one, texts, PDF (previous / next page: set `layer` and `column` on the button to pick the PDF — 0 / 0 = the PDF on screen; its name is written on the button).
 
 ### The Media button (deck)
 
@@ -61,6 +68,8 @@ One preset for every media of the deck: **Deck › Media (layer × column)**, in
 **Deck › Column** works the same way, with one variable, `column`.
 
 A button placed with an older version of this module (before 1.1.0, or Media / Column buttons placed during its tests) has no Preset variables: delete it and drop the preset again.
+
+Since 1.1.0 the fixed-choice fields (Mode, When, Command, Direction, Page, What) no longer take an expression. When updating to 1.2.0, an expression saved there in 1.0.0 is replaced by a fixed choice: the choice itself when the expression was just one (for example `'on'`), otherwise the default — check those buttons if you had used expressions.
 
 ### The Monitor button
 

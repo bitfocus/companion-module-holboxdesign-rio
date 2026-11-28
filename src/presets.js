@@ -12,6 +12,8 @@ const VIOLET = 0x7b3fc4
 const DARK = 0x1b1f26
 const BLACK = 0x000000
 const WHITE = 0xffffff
+const DIM = 0x9aa0a6 // media name on a cell that is not playing
+const EMPTY = 0x5f6368 // empty cell
 
 const btn = (name, text, actions, feedbacks = [], style = {}) => ({
 	type: 'simple',
@@ -124,27 +126,22 @@ module.exports = function (self) {
 	const deck = []
 	const local = (name) => ({ isExpression: true, value: `$(local:${name})` })
 	const localVar = (name, headline) => ({ variableType: 'simple', variableName: name, startupValue: 1, headline })
+	const cell = { layer: local('layer'), column: local('column') }
 	add(deck, 'media', {
 		type: 'simple',
 		name: 'Media (layer × column): blue in the Preview, green on air',
 		keywords: ['media', 'clip', 'cell', 'deck', 'layer', 'column', 'preview', 'program'],
-		style: { text: '$(local:press)\nL$(local:layer)·C$(local:column)', size: '14', color: WHITE, bgcolor: BLACK },
+		// 1.2.0: boolean looks (on air wins over the Preview: last in the list) and the media name as a
+		// local variable computed by a value feedback ($(local:label))
+		style: { text: '$(local:label)', size: '14', color: DIM, bgcolor: BLACK },
+		previewStyle: { text: 'Media', size: '14', color: WHITE, bgcolor: GREEN },
 		steps: [
 			{ down: [act('media', { layer: local('layer'), column: local('column'), press: local('press') })], up: [] },
 		],
 		feedbacks: [
-			{
-				feedbackId: 'media_state',
-				options: {
-					layer: local('layer'),
-					column: local('column'),
-					program: GREEN,
-					preview: BLUE,
-					idle: BLACK,
-					name: true,
-					press: local('press'),
-				},
-			},
+			fb('media_empty', cell, { color: EMPTY }),
+			fb('media_in_preview', cell, { bgcolor: BLUE, color: WHITE }),
+			fb('media_on_air', cell, { bgcolor: GREEN, color: WHITE }),
 		],
 		localVariables: [
 			localVar('layer', 'Layer number in Rio'),
@@ -154,6 +151,13 @@ module.exports = function (self) {
 				variableName: 'press',
 				startupValue: 'play',
 				headline: 'On press: play (now), preview (add to / remove from the Preview) or next (next loop start)',
+			},
+			{
+				variableType: 'feedback',
+				variableName: 'label',
+				feedbackId: 'media_name',
+				options: { ...cell, press: local('press') },
+				headline: 'Name of the media, written by Rio',
 			},
 		],
 	})
@@ -207,7 +211,7 @@ module.exports = function (self) {
 		type: 'simple',
 		name: 'Monitor (monitor × layer × column): violet while the monitor watches the cell',
 		keywords: ['monitor', 'camera', 'input', 'watch', 'cell', 'deck', 'layer', 'column'],
-		style: { text: 'M$(local:monitor)\nL$(local:layer)·C$(local:column)', size: '14', color: WHITE, bgcolor: BLACK },
+		style: { text: 'M$(local:monitor)\n$(local:label)', size: '14', color: DIM, bgcolor: BLACK },
 		previewStyle: { text: 'Monitor', bgcolor: VIOLET },
 		steps: [
 			{
@@ -216,22 +220,20 @@ module.exports = function (self) {
 			},
 		],
 		feedbacks: [
-			{
-				feedbackId: 'monitor_state',
-				options: {
-					monitor: local('monitor'),
-					layer: local('layer'),
-					column: local('column'),
-					on: VIOLET,
-					idle: BLACK,
-					name: true,
-				},
-			},
+			fb('media_empty', cell, { color: EMPTY }),
+			fb('monitor_watches', { monitor: local('monitor'), ...cell }, { bgcolor: VIOLET, color: WHITE }),
 		],
 		localVariables: [
 			localVar('monitor', 'Monitor number in Rio (1 = the first one created)'),
 			localVar('layer', 'Layer number in Rio'),
 			localVar('column', 'Column number of the deck shown in Rio'),
+			{
+				variableType: 'feedback',
+				variableName: 'label',
+				feedbackId: 'media_name',
+				options: { ...cell, press: 'play' },
+				headline: 'Name of the media of the cell, written by Rio',
+			},
 		],
 	})
 	sections.push({
@@ -364,11 +366,163 @@ module.exports = function (self) {
 	// ---- tempo
 	const tempo = []
 	add(tempo, 'bpm_show', btn('Tempo', v('bpm') + '\nBPM', [], [], { size: '14', bgcolor: BLACK }))
-	add(tempo, 'bpm_tap', btn('Tempo: tap', 'TAP', [act('bpm_tap')], [], { size: '18' }))
+	add(
+		tempo,
+		'bpm_tap',
+		btn('Tempo: tap', 'TAP', [act('bpm_tap')], [fb('bpm_beat', { what: 'deck' }, { bgcolor: ORANGE, color: BLACK })], {
+			size: '18',
+		}),
+	)
+	add(
+		tempo,
+		'speed_show',
+		btn(
+			'Global speed (×1 on press)',
+			'×' + v('speed') + '\nSPEED',
+			[act('speed', { speed: 1 })],
+			[fb('speed_changed', { what: 'deck' }, { bgcolor: ORANGE, color: BLACK })],
+			{ size: '14' },
+		),
+	)
 	add(tempo, 'bpm_half', btn('Tempo: ÷2', 'BPM\n÷2', [act('bpm_half')]))
 	add(tempo, 'bpm_double', btn('Tempo: ×2', 'BPM\n×2', [act('bpm_double')]))
 	add(tempo, 'bpm_resync', btn('Tempo: beat 1 now', '⟲\nBEAT 1', [act('bpm_resync')]))
 	sections.push({ id: 'tempo', name: 'Tempo', definitions: tempo })
+
+	// ---- Plate (Rio 0.7.6): sending, its own speed and BPM, then the eye / F of each element
+	const plate = []
+	add(
+		plate,
+		'plate_send',
+		btn(
+			'Plate: send live',
+			'SEND\nLIVE',
+			[act('plate_send')],
+			[fb('plate_pending', { blink: true }, { bgcolor: ORANGE, color: BLACK })],
+			{ size: '14' },
+		),
+	)
+	add(
+		plate,
+		'plate_send_fade',
+		btn(
+			'Plate: send live with a fade',
+			'SEND FADE\n' + v('plate_fade') + ' s',
+			[act('plate_send_fade', { rio: true, fade: 1 })],
+			[fb('plate_pending', { blink: true }, { bgcolor: ORANGE, color: BLACK })],
+			{ size: '14' },
+		),
+	)
+	add(
+		plate,
+		'plate_fade_down',
+		btn('Plate: fade −0.5 s', 'FADE\n−0.5 s', [act('plate_fade', { mode: 'add', value: -0.5 })], [], { size: '14' }),
+	)
+	add(
+		plate,
+		'plate_fade_up',
+		btn('Plate: fade +0.5 s', 'FADE\n+0.5 s', [act('plate_fade', { mode: 'add', value: 0.5 })], [], { size: '14' }),
+	)
+	add(
+		plate,
+		'plate_direct',
+		btn(
+			'Plate: Direct',
+			'DIRECT',
+			[act('plate_direct', { mode: 'toggle' })],
+			[fb('plate_direct', {}, { bgcolor: RED })],
+			{ size: '14' },
+		),
+	)
+	add(
+		plate,
+		'plate_speed_show',
+		btn(
+			'Plate: speed (×1 on press)',
+			'×' + v('plate_speed') + '\nPLATE',
+			[act('plate_speed', { mode: 'set', speed: 1 })],
+			[fb('speed_changed', { what: 'plate' }, { bgcolor: ORANGE, color: BLACK })],
+			{ size: '14' },
+		),
+	)
+	add(
+		plate,
+		'plate_speed_down',
+		btn('Plate: speed ÷2', 'SPEED\n÷2', [act('plate_speed', { mode: 'mul', speed: 0.5 })], [], { size: '14' }),
+	)
+	add(
+		plate,
+		'plate_speed_up',
+		btn('Plate: speed ×2', 'SPEED\n×2', [act('plate_speed', { mode: 'mul', speed: 2 })], [], { size: '14' }),
+	)
+	add(
+		plate,
+		'plate_bpm_show',
+		btn('Plate: tempo', v('plate_bpm') + '\nPLATE BPM', [], [], { size: '14', bgcolor: BLACK }),
+	)
+	add(
+		plate,
+		'plate_bpm_tap',
+		btn(
+			'Plate: tap',
+			'TAP\nPLATE',
+			[act('plate_bpm_tap')],
+			[fb('bpm_beat', { what: 'plate' }, { bgcolor: ORANGE, color: BLACK })],
+			{ size: '14' },
+		),
+	)
+	add(plate, 'plate_bpm_half', btn('Plate: BPM ÷2', 'PLATE\nBPM ÷2', [act('plate_bpm_half')], [], { size: '14' }))
+	add(plate, 'plate_bpm_double', btn('Plate: BPM ×2', 'PLATE\nBPM ×2', [act('plate_bpm_double')], [], { size: '14' }))
+	add(
+		plate,
+		'plate_bpm_resync',
+		btn('Plate: beat 1 now', '⟲ BEAT 1\nPLATE', [act('plate_bpm_resync')], [], { size: '14' }),
+	)
+	add(
+		plate,
+		'plate_bpm_deck',
+		btn('Plate: take the BPM of the deck', 'BPM\n⇐ DECK', [act('plate_bpm_deck')], [], { size: '14' }),
+	)
+	sections.push({ id: 'plate', name: 'Plate', definitions: plate })
+	if (st && st.plate && st.plate.items && st.plate.items.length) {
+		const pi = []
+		for (const x of st.plate.items) {
+			const o = { item: x.id }
+			// the name comes from a value feedback through $(local:name): follows a rename in Rio
+			const nameVar = [
+				{
+					variableType: 'feedback',
+					variableName: 'name',
+					feedbackId: 'plate_item_name',
+					options: o,
+					headline: 'Name of the element, written by Rio',
+				},
+			]
+			add(pi, `plate_eye_${x.id}`, {
+				...btn(
+					`Plate: eye of ${x.name}`,
+					'EYE\n$(local:name)',
+					[act('plate_item_vis', { ...o, mode: 'toggle' })],
+					[fb('plate_item_hidden', o, { bgcolor: RED, color: WHITE })],
+					{ size: '7' },
+				),
+				previewStyle: { text: `EYE\n${x.name}`, size: '7', color: WHITE, bgcolor: DARK },
+				localVariables: nameVar,
+			})
+			add(pi, `plate_f_${x.id}`, {
+				...btn(
+					`Plate: F of ${x.name}`,
+					'F\n$(local:name)',
+					[act('plate_item_fade', { ...o, mode: 'toggle' })],
+					[fb('plate_item_faded', o, { bgcolor: ORANGE, color: BLACK })],
+					{ size: '7' },
+				),
+				previewStyle: { text: `F\n${x.name}`, size: '7', color: WHITE, bgcolor: DARK },
+				localVariables: nameVar,
+			})
+		}
+		sections.push({ id: 'plate_items', name: 'Plate elements (eye, F)', definitions: pi })
+	}
 
 	// ---- video outputs, one by one (Rio 0.7.2)
 	if (st && st.outputList && st.outputList.length) {
@@ -414,11 +568,10 @@ module.exports = function (self) {
 		type: 'simple',
 		name: `PDF: ${dir === 'prev' ? 'previous' : 'next'} page (layer × column, 0 = the PDF on screen)`,
 		keywords: ['pdf', 'page', dir],
-		style: { text: `PDF ${arrow}`, size: '14', color: WHITE, bgcolor: DARK },
+		style: { text: `PDF ${arrow}\n$(local:pdf)`, size: '14', color: WHITE, bgcolor: DARK },
+		previewStyle: { text: `PDF ${arrow}`, size: '14', color: WHITE, bgcolor: DARK },
 		steps: [{ down: [act('pdf', { layer: local('layer'), column: local('column'), cmd: dir })], up: [] }],
-		feedbacks: [
-			{ feedbackId: 'pdf_look', options: { layer: local('layer'), column: local('column'), label: `PDF ${arrow}` } },
-		],
+		feedbacks: [],
 		localVariables: [
 			{
 				variableType: 'simple',
@@ -431,6 +584,13 @@ module.exports = function (self) {
 				variableName: 'column',
 				startupValue: 0,
 				headline: 'Column of the PDF in the deck shown in Rio',
+			},
+			{
+				variableType: 'feedback',
+				variableName: 'pdf',
+				feedbackId: 'pdf_name',
+				options: { layer: local('layer'), column: local('column') },
+				headline: 'Name of the PDF, written by Rio (empty for the PDF on screen)',
 			},
 		],
 	})

@@ -25,6 +25,12 @@ module.exports = function (self) {
 		allowInvalidValues: true,
 	})
 	const layer = (n) => st() && st().layers.find((l) => String(l.n) === String(n))
+	// an element of the Plate: by id (what the dropdown sends), name, or place in the list
+	const plateItem = (ref) => {
+		const L = (st() && st().plate && st().plate.items) || []
+		const r = String(ref ?? '').trim()
+		return L.find((x) => x.id === r) || L.find((x) => x.name === r) || L.find((x) => String(x.n) === r) || null
+	}
 	const bool = (name, defaultStyle, options, fn) => ({
 		type: 'boolean',
 		name,
@@ -36,11 +42,16 @@ module.exports = function (self) {
 	self.setFeedbackDefinitions({
 		// Rio 0.7.5: the look of the Media button — blue in the Preview, green on air, black when not
 		// playing; the media name written on the button (cells of /rio/status)
+		// 1.2.0 (review of 1.1.0, M2): the three looks below are advanced feedbacks, discouraged by
+		// Companion. The presets now use boolean feedbacks (own style, invertible) plus value feedbacks
+		// read through a local variable of the button. The old ones stay for the buttons already placed
+		// with 1.1.0 (an upgrade script cannot turn one feedback into several), at the end of the list.
 		media_state: {
 			type: 'advanced',
-			name: 'Deck: media look (layer × column)',
+			name: 'Deck: media look (layer × column) — buttons placed with 1.1.0',
+			sortName: 'zz Deck: media look',
 			description:
-				'Colour of the button: on air (program), waiting in the Preview, or not playing; the name of the media on the button (Rio 0.7.5).',
+				'Kept for Media buttons placed with module 1.1.0. Drop the Media preset again to use the new feedbacks (media on air, in the Preview, media name).',
 			affectedProperties: ['text', 'color', 'bgcolor'],
 			options: [
 				dd('layer', 'Layer', C.layers),
@@ -97,8 +108,10 @@ module.exports = function (self) {
 		// Rio 0.7.5: the look of the Monitor button — violet while this monitor watches this cell
 		monitor_state: {
 			type: 'advanced',
-			name: 'Monitor: watches this cell (monitor × layer × column)',
-			description: 'Violet while the monitor shows this deck cell; the name of the media on the button (Rio 0.7.5).',
+			name: 'Monitor: look (monitor × layer × column) — buttons placed with 1.1.0',
+			sortName: 'zz Monitor: look',
+			description:
+				'Kept for Monitor buttons placed with module 1.1.0. Drop the Monitor preset again to use the new feedbacks.',
 			affectedProperties: ['text', 'color', 'bgcolor'],
 			options: [
 				dd('monitor', 'Monitor', C.monitors),
@@ -129,8 +142,10 @@ module.exports = function (self) {
 		// Rio 0.7.5: which PDF a PDF button turns — its name under the arrow (layer × column; 0 = the PDF on screen)
 		pdf_look: {
 			type: 'advanced',
-			name: 'PDF: name of the PDF on the button (layer × column)',
-			description: 'Writes the name of the PDF of this cell under the first line (nothing for 0 = the PDF on screen).',
+			name: 'PDF: name on the button (layer × column) — buttons placed with 1.1.0',
+			sortName: 'zz PDF: name on the button',
+			description:
+				'Kept for PDF buttons placed with module 1.1.0. Drop the PDF preset again to use the new “PDF: name” feedback.',
 			affectedProperties: ['text'],
 			options: [
 				dd(
@@ -140,7 +155,7 @@ module.exports = function (self) {
 					'0',
 				),
 				dd('column', 'Column of the PDF', [{ id: '0', label: '0. —' }, ...C.columns], '0'),
-				{ type: 'textinput', id: 'label', label: 'First line', default: 'PDF ▶' },
+				{ type: 'textinput', id: 'label', label: 'First line', default: 'PDF ▶', useVariables: true },
 			],
 			callback: (fb) => {
 				const s = st()
@@ -152,6 +167,110 @@ module.exports = function (self) {
 				const L = layer(l)
 				const name = L && Array.isArray(L.cells) ? L.cells[c - 1] : ''
 				return { text: `${o.label}\n${name || `L${l}·C${c}`}` }
+			},
+		},
+		// ---- deck, monitors, PDF (1.2.0): boolean looks with a default style, names as values
+		media_on_air: bool(
+			'Deck: media on air (layer × column)',
+			{ bgcolor: GREEN, color: WHITE },
+			[dd('layer', 'Layer', C.layers), dd('column', 'Column', C.columns)],
+			(o) => {
+				const L = layer(String(o.layer).trim())
+				return !!(L && L.playing && String(L.column) === String(parseInt(o.column, 10)))
+			},
+		),
+		media_in_preview: bool(
+			'Deck: media waiting in the Preview (layer × column)',
+			{ bgcolor: BLUE, color: WHITE },
+			[dd('layer', 'Layer', C.layers), dd('column', 'Column', C.columns)],
+			(o) =>
+				(st().preview || []).some(
+					(p) => String(p.layer) === String(o.layer).trim() && String(p.column) === String(parseInt(o.column, 10)),
+				),
+		),
+		media_empty: bool(
+			'Deck: empty cell (layer × column, Rio 0.7.5)',
+			{ color: EMPTY },
+			[dd('layer', 'Layer', C.layers), dd('column', 'Column', C.columns)],
+			(o) => {
+				const L = layer(String(o.layer).trim())
+				const c = parseInt(o.column, 10)
+				return !!(L && Array.isArray(L.cells) && !(c >= 1 && L.cells[c - 1]))
+			},
+		),
+		media_name: {
+			type: 'value',
+			name: 'Deck: media name (layer × column)',
+			description:
+				'The name of the media of this cell (— when empty), for a local variable of the button; “Mark” adds PV or NEXT on a first line (Rio 0.7.5; an older Rio gives L2·C3).',
+			options: [
+				dd('layer', 'Layer', C.layers),
+				dd('column', 'Column', C.columns),
+				{
+					type: 'dropdown',
+					id: 'press',
+					label: 'Mark (what a press does)',
+					default: 'play',
+					allowInvalidValues: true,
+					choices: [
+						{ id: 'play', label: 'None (play now)' },
+						{ id: 'preview', label: 'PV (Preview)' },
+						{ id: 'next', label: 'NEXT (next loop start)' },
+					],
+				},
+			],
+			callback: (fb) => {
+				if (!st()) return ''
+				const o = fb.options
+				const l = String(o.layer).trim()
+				const c = parseInt(o.column, 10)
+				const p = String(o.press ?? '')
+					.trim()
+					.toLowerCase()
+				const mark = p === 'preview' ? 'PV\n' : p === 'next' ? 'NEXT\n' : ''
+				const L = layer(l)
+				if (!L || !Array.isArray(L.cells)) {
+					if (L) self.needs('0.7.5', 'Media button: the media name')
+					return `${mark}L${l}·C${o.column}`
+				}
+				return mark + ((c >= 1 && L.cells[c - 1]) || '—')
+			},
+		},
+		monitor_watches: bool(
+			'Monitor: watches this cell (monitor × layer × column, Rio 0.7.5)',
+			{ bgcolor: VIOLET, color: WHITE },
+			[dd('monitor', 'Monitor', C.monitors), dd('layer', 'Layer', C.layers), dd('column', 'Column', C.columns)],
+			(o) => {
+				const M = (st().monitors || []).find((m) => String(m.n) === String(o.monitor).trim())
+				return !!(
+					M &&
+					M.watch === 'cell' &&
+					String(M.layer) === String(o.layer).trim() &&
+					M.column === parseInt(o.column, 10)
+				)
+			},
+		),
+		pdf_name: {
+			type: 'value',
+			name: 'PDF: name (layer × column)',
+			description:
+				'The name of the PDF of this deck cell, for a local variable of the button (empty for 0 = the PDF on screen, Rio 0.7.5).',
+			options: [
+				dd(
+					'layer',
+					'Layer of the PDF (0 = the PDF on screen)',
+					[{ id: '0', label: '0. The PDF on screen' }, ...C.layers],
+					'0',
+				),
+				dd('column', 'Column of the PDF', [{ id: '0', label: '0. —' }, ...C.columns], '0'),
+			],
+			callback: (fb) => {
+				if (!st()) return ''
+				const l = parseInt(fb.options.layer, 10) || 0
+				const c = parseInt(fb.options.column, 10) || 0
+				if (!(l > 0 && c > 0)) return ''
+				const L = layer(l)
+				return (L && Array.isArray(L.cells) && L.cells[c - 1]) || `L${l}·C${c}`
 			},
 		},
 		connected: {
@@ -304,6 +423,89 @@ module.exports = function (self) {
 			},
 		),
 		outputs_on: bool('Video outputs started', { bgcolor: BLUE, color: WHITE }, [], () => !!st().outputs),
+		// ---- speed and tempo: speed not ×1, TAP flashing on the beat (deck, or the Plate's own tempo)
+		speed_changed: bool(
+			'Speed: not ×1 (deck or Plate)',
+			{ bgcolor: ORANGE, color: BLACK },
+			[
+				{
+					type: 'dropdown',
+					id: 'what',
+					label: 'Speed of',
+					default: 'deck',
+					disableAutoExpression: true,
+					choices: [
+						{ id: 'deck', label: 'The deck (global speed)' },
+						{ id: 'plate', label: 'The Plate (Rio 0.7.6)' },
+					],
+				},
+			],
+			(o) => {
+				const v = o.what === 'plate' ? st().plate && st().plate.speed : st().speed
+				return v !== undefined && v !== null && Math.abs(Number(v) - 1) > 1e-3
+			},
+		),
+		bpm_beat: bool(
+			'Tempo: flash on each beat (TAP)',
+			{ bgcolor: ORANGE, color: BLACK },
+			[
+				{
+					type: 'dropdown',
+					id: 'what',
+					label: 'Tempo of',
+					default: 'deck',
+					disableAutoExpression: true,
+					choices: [
+						{ id: 'deck', label: 'The deck' },
+						{ id: 'plate', label: 'The Plate (Rio 0.7.6)' },
+					],
+				},
+			],
+			(o) => !!(self.beatFlash && self.beatFlash[o.what === 'plate' ? 'plate' : 'deck']),
+		),
+		// ---- Plate (Rio 0.7.6)
+		plate_pending: bool(
+			'Plate: changes waiting to be sent live',
+			{ bgcolor: ORANGE, color: BLACK },
+			[{ type: 'checkbox', id: 'blink', label: 'Blink', default: true }],
+			(o) => !!(st().plate && st().plate.pending > 0 && (!o.blink || self.blinkOn)),
+		),
+		plate_direct: bool(
+			'Plate: Direct on',
+			{ bgcolor: RED, color: WHITE },
+			[],
+			() => !!(st().plate && st().plate.direct),
+		),
+		plate_item_hidden: bool(
+			'Plate: element hidden (eye)',
+			{ bgcolor: RED, color: WHITE },
+			[dd('item', 'Element', C.plateItems)],
+			(o) => {
+				const x = plateItem(o.item)
+				return !!(x && !x.visible && !x.faded)
+			},
+		),
+		plate_item_faded: bool(
+			'Plate: element faded out (F)',
+			{ bgcolor: ORANGE, color: BLACK },
+			[dd('item', 'Element', C.plateItems)],
+			(o) => {
+				const x = plateItem(o.item)
+				return !!(x && !x.visible && x.faded)
+			},
+		),
+		plate_item_name: {
+			type: 'value',
+			name: 'Plate: name of an element',
+			description:
+				'The current name of the element (follows a rename in Rio), for a local variable of the button (Rio 0.7.6).',
+			options: [dd('item', 'Element', C.plateItems)],
+			callback: (fb) => {
+				if (!st()) return ''
+				const x = plateItem(fb.options.item)
+				return x ? x.name : '—'
+			},
+		},
 		blackout: bool('Blackout on', { bgcolor: RED, color: WHITE }, [], () => !!st().blackout),
 		ftb: bool('FTB on', { bgcolor: RED, color: WHITE }, [], () => !!st().ftb),
 		paused: bool(

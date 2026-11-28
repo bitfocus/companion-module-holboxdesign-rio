@@ -42,6 +42,41 @@ class RioInstance extends InstanceBase {
 		this.kickTimer = null
 		this.lastText = '' // last /rio/status answer: identical → nothing to update
 		this.lastErr = ''
+		// tempo (Rio 0.7.6): beat positions of the last answer, followed here between two answers
+		this.beatRef = null
+		this.beatFlash = { deck: false, plate: false }
+		this.blinkOn = false
+		this.beatTimer = null
+	}
+
+	/** Beat position now (deck or Plate), from the last answer and the time since. */
+	beatNow(which) {
+		const r = this.beatRef
+		const b = r && r[which]
+		if (!b || !isFinite(b.beat) || !(b.bpm > 0)) return null
+		return b.beat + ((Date.now() - r.t) / 1000) * (b.bpm / 60)
+	}
+
+	/** TAP buttons flash on each beat; the Send buttons of the Plate blink. 40 times a second, cheap. */
+	startBeatTimer() {
+		if (this.beatTimer) return
+		this.beatTimer = setInterval(() => {
+			const ids = []
+			for (const w of ['deck', 'plate']) {
+				const b = this.beatNow(w)
+				const on = b !== null && b - Math.floor(b) < 0.2
+				if (on !== this.beatFlash[w]) {
+					this.beatFlash[w] = on
+					if (!ids.includes('bpm_beat')) ids.push('bpm_beat')
+				}
+			}
+			const blink = Math.floor(Date.now() / 400) % 2 === 0
+			if (blink !== this.blinkOn) {
+				this.blinkOn = blink
+				if (this.state && this.state.plate && this.state.plate.pending > 0) ids.push('plate_pending')
+			}
+			if (ids.length) this.checkFeedbacks(...ids)
+		}, 25)
 	}
 
 	async init(config) {
@@ -49,11 +84,14 @@ class RioInstance extends InstanceBase {
 		this.setStatus(InstanceStatus.Connecting)
 		this.updateDefinitions()
 		this.startPolling()
+		this.startBeatTimer()
 	}
 
 	async destroy() {
 		this.destroyed = true
 		this.stopPolling()
+		if (this.beatTimer) clearInterval(this.beatTimer)
+		this.beatTimer = null
 	}
 
 	async configUpdated(config) {
@@ -195,8 +233,16 @@ class RioInstance extends InstanceBase {
 			}
 			if (this.destroyed) return
 			this.failures = 0
-			// Rio idle: same answer as last time, nothing to update
-			if (this.state && text === this.lastText) return
+			// beat positions (Rio 0.7.6) change with every answer: kept for the TAP flash, then left out of the
+			// comparison so an idle Rio still costs nothing
+			this.noteBeats(text)
+			const sig = text.replace(/"(beat|at)":-?[\d.eE+-]+/g, '"$1":0')
+			// Rio idle: same answer as last time, nothing to update — but Rio answered, so a red status
+			// left by one failed command goes back to green (review of 1.1.0, M1)
+			if (this.state && sig === this.lastText) {
+				if (!this.lastErr) this.setStatus(InstanceStatus.Ok)
+				return
+			}
 			// 2. the state itself: an error here is a bug or an unexpected answer, not the network
 			try {
 				this.applyState(text)
@@ -214,6 +260,27 @@ class RioInstance extends InstanceBase {
 		}
 	}
 
+	/** Beat positions of an answer, and when they were true (Rio's `at`, when the clocks agree). */
+	noteBeats(text) {
+		let st
+		try {
+			st = JSON.parse(text)
+		} catch (e) {
+			return
+		}
+		if (!st || typeof st !== 'object' || st.beat === undefined) {
+			this.beatRef = null
+			return
+		}
+		const now = Date.now()
+		const age = isFinite(st.at) && Math.abs(now - st.at) < 1500 ? Math.max(0, now - st.at) : 0
+		this.beatRef = {
+			t: now - age,
+			deck: { beat: Number(st.beat), bpm: Number(st.bpm) },
+			plate: st.plate ? { beat: Number(st.plate.beat), bpm: Number(st.plate.bpm) } : null,
+		}
+	}
+
 	applyState(text) {
 		let st
 		try {
@@ -226,7 +293,7 @@ class RioInstance extends InstanceBase {
 			return
 		}
 		this.state = st
-		this.lastText = text
+		this.lastText = text.replace(/"(beat|at)":-?[\d.eE+-]+/g, '"$1":0')
 		// cue list, layers, stopwatches, effects… changed: dropdowns and presets follow
 		const names = (list) => (list || []).map((x) => x.name)
 		const sig = JSON.stringify([
@@ -244,6 +311,7 @@ class RioInstance extends InstanceBase {
 			names(st.audio.auxes),
 			names(st.outputList),
 			(st.monitors || []).length,
+			st.plate ? st.plate.items.map((x) => [x.id, x.name, x.group]) : null,
 		])
 		if (sig !== this.layoutSig) {
 			this.updateDefinitions()

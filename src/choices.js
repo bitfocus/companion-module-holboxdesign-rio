@@ -54,6 +54,11 @@ function choices(self) {
 		effects: st && st.audio.effects ? named(st.audio.effects, 'Effect') : range(8, 'Effect'),
 		auxes: st && st.audio.auxes ? named(st.audio.auxes, 'Aux') : range(4, 'Aux'),
 		outputs: st && st.outputList ? named(st.outputList, 'Output') : range(4, 'Output'),
+		// Rio 0.7.6: the elements of the Plate — id sent (stable when renamed or moved), n. name shown
+		plateItems:
+			st && st.plate && st.plate.items && st.plate.items.length
+				? st.plate.items.map((x) => ({ id: x.id, label: `${x.n}. ${x.name}${x.group ? ` (${x.group})` : ''}` }))
+				: range(16, 'Element'),
 		// Rio 0.7.5: the monitors of the control room, in the order they were created
 		monitors:
 			st && st.monitors && st.monitors.length

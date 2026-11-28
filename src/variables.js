@@ -38,6 +38,11 @@ function definitions(st) {
 		blackout: { name: 'Blackout (on / off)' },
 		ftb: { name: 'FTB (on / off)' },
 		outputs: { name: 'Video outputs (on / off)' },
+		plate_speed: { name: 'Plate: speed (×)' },
+		plate_bpm: { name: 'Plate: tempo (BPM)' },
+		plate_fade: { name: 'Plate: send fade (s)' },
+		plate_pending: { name: 'Plate: changes waiting to be sent live' },
+		plate_direct: { name: 'Plate: Direct (on / off)' },
 	}
 	if (!st) return d
 	for (const L of st.layers) {
@@ -118,6 +123,11 @@ function UpdateVariableValues(self) {
 		blackout: st.blackout ? 'on' : 'off',
 		ftb: st.ftb ? 'on' : 'off',
 		outputs: st.outputs ? 'on' : 'off',
+		plate_speed: st.plate ? st.plate.speed : '',
+		plate_bpm: st.plate ? Math.round((st.plate.bpm || 0) * 10) / 10 : '',
+		plate_fade: st.plate ? st.plate.fade : '',
+		plate_pending: st.plate ? st.plate.pending : '',
+		plate_direct: st.plate ? (st.plate.direct ? 'on' : 'off') : '',
 	}
 	for (const L of st.layers) {
 		v[`layer_${L.n}_name`] = L.name

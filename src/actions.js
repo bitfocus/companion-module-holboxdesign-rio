@@ -171,7 +171,7 @@ module.exports = function (self) {
 		clips_restart: simple('Deck: what it plays, from the start', '/rio/clips/restart'),
 		preview_cut: simple('Preview: CUT (every layer of the Preview on air)', '/rio/preview/cut'),
 		preview_fade: simple('Preview: FADE (every layer of the Preview on air, layer fade)', '/rio/preview/fade'),
-		// Rio 0.7 : Preview à plusieurs couches
+		// Rio 0.7: Preview with several layers
 		preview_swap: {
 			name: 'Preview: SWAP with what is on air (Rio 0.7)',
 			options: [{ type: 'checkbox', id: 'fade', label: 'With the layer fade', default: false }],
@@ -347,7 +347,7 @@ module.exports = function (self) {
 					ctx,
 				),
 		},
-		// Rio 0.7 : tap tempo des delays (press the button in rhythm, the delay time follows)
+		// Rio 0.7: delay tap tempo (press the button in rhythm, the delay time follows)
 		audio_delay_tap: {
 			name: 'Audio: delay tap tempo (Rio 0.7)',
 			options: [dd('delay', 'Delay', C.delays, 'all')],
@@ -487,6 +487,122 @@ module.exports = function (self) {
 		bpm_half: simple('Tempo: ÷2', '/rio/bpm/half'),
 		bpm_double: simple('Tempo: ×2', '/rio/bpm/double'),
 		bpm_resync: simple('Tempo: beat 1 now', '/rio/bpm/resync'),
+
+		// ---- Plate (Rio 0.7.6): one plate; its own speed and BPM, separate from the deck's
+		plate_send: {
+			name: 'Plate: send live (cut)',
+			options: [],
+			callback: (e, ctx) => {
+				self.needs('0.7.6', 'Plate')
+				return self.send('/rio/plate/send', undefined, ctx)
+			},
+		},
+		plate_send_fade: {
+			name: 'Plate: send live with a fade',
+			options: [
+				{ type: 'checkbox', id: 'rio', label: 'Fade duration set in Rio', default: true },
+				{ ...num('fade', 'Fade duration (s)', 1, 0, 60, 0.1), isVisibleExpression: '!$(options:rio)' },
+			],
+			callback: (e, ctx) => {
+				self.needs('0.7.6', 'Plate')
+				return self.send('/rio/plate/send/fade', e.options.rio ? undefined : e.options.fade, ctx)
+			},
+		},
+		plate_fade: {
+			name: 'Plate: duration of the send fade',
+			options: [
+				{
+					type: 'dropdown',
+					id: 'mode',
+					label: 'Mode',
+					default: 'set',
+					disableAutoExpression: true,
+					choices: [
+						{ id: 'set', label: 'Set to' },
+						{ id: 'add', label: 'Add (negative: remove)' },
+					],
+				},
+				num('value', 'Seconds', 1, -60, 60, 0.1),
+			],
+			callback: (e, ctx) => {
+				self.needs('0.7.6', 'Plate')
+				const cur = (st() && st().plate && st().plate.fade) || 0
+				const v = e.options.mode === 'add' ? cur + Number(e.options.value || 0) : Number(e.options.value || 0)
+				return self.send('/rio/plate/fade', Math.round(Math.max(0, Math.min(60, v)) * 100) / 100, ctx)
+			},
+		},
+		plate_direct: {
+			name: 'Plate: Direct (every change goes live at once)',
+			options: [onoff],
+			callback: (e, ctx) => {
+				self.needs('0.7.6', 'Plate')
+				return self.send(
+					'/rio/plate/direct',
+					e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0,
+					ctx,
+				)
+			},
+		},
+		plate_item_vis: {
+			name: 'Plate: eye of an element (staged, goes live with the next send)',
+			options: [dd('item', 'Element', C.plateItems), { ...onoff, label: 'Show (on) / hide (off)' }],
+			callback: (e, ctx) => {
+				self.needs('0.7.6', 'Plate')
+				return self.send(
+					`/rio/plate/item/${encodeURIComponent(e.options.item)}/vis`,
+					e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0,
+					ctx,
+				)
+			},
+		},
+		plate_item_fade: {
+			name: 'Plate: F of an element (fade on air at once)',
+			options: [dd('item', 'Element', C.plateItems), { ...onoff, label: 'Fade in (on) / out (off)' }],
+			callback: (e, ctx) => {
+				self.needs('0.7.6', 'Plate')
+				return self.send(
+					`/rio/plate/item/${encodeURIComponent(e.options.item)}/fade`,
+					e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0,
+					ctx,
+				)
+			},
+		},
+		plate_speed: {
+			name: 'Plate: speed (its own, not the deck’s)',
+			options: [
+				{
+					type: 'dropdown',
+					id: 'mode',
+					label: 'Mode',
+					default: 'set',
+					disableAutoExpression: true,
+					choices: [
+						{ id: 'set', label: 'Set to' },
+						{ id: 'mul', label: 'Multiply by (e.g. 2 faster, 0.5 slower)' },
+					],
+				},
+				num('speed', 'Speed (×, 1 = normal)', 1, 0.125, 8, 0.05),
+			],
+			callback: (e, ctx) => {
+				self.needs('0.7.6', 'Plate')
+				const cur = (st() && st().plate && st().plate.speed) || 1
+				const v = e.options.mode === 'mul' ? cur * Number(e.options.speed || 1) : Number(e.options.speed || 1)
+				return self.send('/rio/plate/speed', Math.round(Math.max(0.125, Math.min(8, v)) * 1000) / 1000, ctx)
+			},
+		},
+		plate_bpm_set: {
+			name: 'Plate: set BPM',
+			options: [num('bpm', 'BPM', 120, 20, 300, 0.1)],
+			callback: (e, ctx) => {
+				self.needs('0.7.6', 'Plate')
+				return self.send('/rio/plate/bpm', e.options.bpm, ctx)
+			},
+		},
+		plate_bpm_tap: simple('Plate: tempo tap', '/rio/plate/bpm/tap'),
+		plate_bpm_half: simple('Plate: BPM ÷2', '/rio/plate/bpm/half'),
+		plate_bpm_double: simple('Plate: BPM ×2', '/rio/plate/bpm/double'),
+		plate_bpm_resync: simple('Plate: beat 1 now', '/rio/plate/bpm/resync'),
+		plate_bpm_deck: simple('Plate: take the BPM of the deck (once)', '/rio/plate/bpm/deck'),
 
 		// ---- anything else
 		custom: {
