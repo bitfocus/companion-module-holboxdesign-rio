@@ -1,4 +1,4 @@
-const { choices, stripState } = require('./choices')
+const { choices, stripState, plateGroupNames } = require('./choices')
 
 const ORANGE = 0xf97948
 const GREEN = 0x1f8a3e
@@ -30,6 +30,23 @@ module.exports = function (self) {
 		const L = (st() && st().plate && st().plate.items) || []
 		const r = String(ref ?? '').trim()
 		return L.find((x) => x.id === r) || L.find((x) => x.name === r) || L.find((x) => String(x.n) === r) || null
+	}
+	// a look of the Plate: by id (what the dropdown sends), name, or place in the list
+	const plateLook = (ref) => {
+		const L = (st() && st().plate && st().plate.looks) || []
+		const r = String(ref ?? '').trim()
+		return L.find((x) => x.id === r) || L.find((x) => x.name === r) || L.find((x) => String(x.n) === r) || null
+	}
+	// a group of the Plate (Rio 0.7.8): its elements, by group name or place among the groups
+	const plateGroupItems = (ref) => {
+		const L = (st() && st().plate && st().plate.items) || []
+		const names = plateGroupNames(st())
+		const r = String(ref ?? '').trim()
+		const g =
+			names.find((x) => x === r) ||
+			names.find((x) => x.toLowerCase() === r.toLowerCase()) ||
+			(/^\d+$/.test(r) ? names[Number(r) - 1] : undefined)
+		return g ? L.filter((x) => x.group === g) : []
 	}
 	const bool = (name, defaultStyle, options, fn) => ({
 		type: 'boolean',
@@ -494,6 +511,60 @@ module.exports = function (self) {
 				return !!(x && !x.visible && x.faded)
 			},
 		),
+		// Rio 0.7.7: looks of the Plate
+		plate_look_live: bool(
+			'Plate: look on air',
+			{ bgcolor: GREEN, color: WHITE },
+			[dd('look', 'Look', C.plateLooks)],
+			(o) => {
+				const x = plateLook(o.look)
+				return !!(x && st().plate.liveLook === x.id)
+			},
+		),
+		plate_look_prep: bool(
+			'Plate: look loaded in the preparation',
+			{ bgcolor: BLUE, color: WHITE },
+			[dd('look', 'Look', C.plateLooks)],
+			(o) => {
+				const x = plateLook(o.look)
+				return !!(x && st().plate.look === x.id)
+			},
+		),
+		plate_look_name: {
+			type: 'value',
+			name: 'Plate: name of a look',
+			description:
+				'The current name of the look (follows a rename in Rio), for a local variable of the button (Rio 0.7.7).',
+			options: [dd('look', 'Look', C.plateLooks)],
+			callback: (fb) => {
+				if (!st()) return ''
+				const x = plateLook(fb.options.look)
+				return x ? x.name : '—'
+			},
+		},
+		// Rio 0.7.8: groups of the Plate
+		plate_group_hidden: bool(
+			'Plate: whole group hidden',
+			{ bgcolor: RED, color: WHITE },
+			[dd('group', 'Group', C.plateGroups)],
+			(o) => {
+				const L = plateGroupItems(o.group)
+				return L.length > 0 && L.every((x) => !x.visible)
+			},
+		),
+		plate_group_name: {
+			type: 'value',
+			name: 'Plate: element shown in a group',
+			description:
+				'Name of the element shown in the group (several: joined by a comma; none: —), for a local variable of the button (Rio 0.7.8).',
+			options: [dd('group', 'Group', C.plateGroups)],
+			callback: (fb) => {
+				if (!st()) return ''
+				const L = plateGroupItems(fb.options.group)
+				const on = L.filter((x) => x.visible)
+				return on.length ? on.map((x) => x.name).join(', ') : '—'
+			},
+		},
 		plate_item_name: {
 			type: 'value',
 			name: 'Plate: name of an element',

@@ -27,6 +27,19 @@ module.exports = function (self) {
 		default: 'toggle',
 		disableAutoExpression: true,
 	}
+	// what a look button does (Rio 0.7.7)
+	const lookMode = {
+		type: 'dropdown',
+		id: 'mode',
+		label: 'On press',
+		default: 'go',
+		disableAutoExpression: true,
+		choices: [
+			{ id: 'go', label: 'Send live with the fade of the Plate' },
+			{ id: 'cut', label: 'Send live, no fade' },
+			{ id: 'load', label: 'Load in the preparation (send it later)' },
+		],
+	}
 	const simple = (name, path) => ({ name, options: [], callback: (e, ctx) => self.send(path, undefined, ctx) })
 	/** on / off / toggle from a known state, with a command that only toggles */
 	const setToggle = (mode, isOn, path, ctx) => {
@@ -508,6 +521,54 @@ module.exports = function (self) {
 				return self.send('/rio/plate/send/fade', e.options.rio ? undefined : e.options.fade, ctx)
 			},
 		},
+		plate_panic: {
+			name: 'Plate: PANIC (everything on air from the plate fades out; twice: cut)',
+			options: [],
+			callback: (e, ctx) => {
+				self.needs('0.7.7', 'Plate PANIC')
+				return self.send('/rio/plate/panic', undefined, ctx)
+			},
+		},
+		// Rio 0.7.7: looks of the Plate — load one in the preparation, or send it live (fade / cut)
+		plate_look: {
+			name: 'Plate: look (load in the preparation, or send live)',
+			options: [dd('look', 'Look', C.plateLooks), lookMode],
+			callback: (e, ctx) => {
+				self.needs('0.7.7', 'Plate looks')
+				const m = e.options.mode
+				return self.send(
+					`/rio/plate/look/${encodeURIComponent(String(e.options.look).trim())}${m === 'load' ? '' : '/' + m}`,
+					undefined,
+					ctx,
+				)
+			},
+		},
+		plate_look_step: {
+			name: 'Plate: next / previous look',
+			options: [
+				{
+					type: 'dropdown',
+					id: 'dir',
+					label: 'Look',
+					default: 'next',
+					disableAutoExpression: true,
+					choices: [
+						{ id: 'next', label: 'Next' },
+						{ id: 'prev', label: 'Previous' },
+					],
+				},
+				lookMode,
+			],
+			callback: (e, ctx) => {
+				self.needs('0.7.7', 'Plate looks')
+				const m = e.options.mode
+				return self.send(
+					`/rio/plate/look/${e.options.dir === 'prev' ? 'prev' : 'next'}${m === 'load' ? '' : '/' + m}`,
+					undefined,
+					ctx,
+				)
+			},
+		},
 		plate_fade: {
 			name: 'Plate: duration of the send fade',
 			options: [
@@ -562,6 +623,75 @@ module.exports = function (self) {
 				self.needs('0.7.6', 'Plate')
 				return self.send(
 					`/rio/plate/item/${encodeURIComponent(e.options.item)}/fade`,
+					e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0,
+					ctx,
+				)
+			},
+		},
+		// Rio 0.7.8: groups of the Plate (by name, or place among the groups from the top)
+		plate_group_step: {
+			name: 'Plate: next / previous element of a group',
+			description:
+				'Shows the next (or previous) element of the group and hides the others. Staged (goes live with the next send), or on air at once with the fade of the Plate (Rio 0.7.8).',
+			options: [
+				dd('group', 'Group', C.plateGroups),
+				{
+					type: 'dropdown',
+					id: 'dir',
+					label: 'Element',
+					default: 'next',
+					disableAutoExpression: true,
+					choices: [
+						{ id: 'next', label: 'Next' },
+						{ id: 'prev', label: 'Previous' },
+					],
+				},
+				{
+					type: 'dropdown',
+					id: 'mode',
+					label: 'On press',
+					default: 'stage',
+					disableAutoExpression: true,
+					choices: [
+						{ id: 'stage', label: 'Staged (goes live with the next send)' },
+						{ id: 'fade', label: 'On air at once, with the fade of the Plate' },
+					],
+				},
+			],
+			callback: (e, ctx) => {
+				self.needs('0.7.8', 'Plate groups')
+				const g = encodeURIComponent(String(e.options.group ?? '').trim())
+				return self.send(
+					`/rio/plate/group/${g}/${e.options.dir === 'prev' ? 'prev' : 'next'}${e.options.mode === 'fade' ? '/fade' : ''}`,
+					undefined,
+					ctx,
+				)
+			},
+		},
+		plate_group_vis: {
+			name: 'Plate: show / hide a whole group',
+			description:
+				'Eye of the group (staged, goes live with the next send) or F (fade on air at once). In a "one at a time" group, its element (Rio 0.7.8).',
+			options: [
+				dd('group', 'Group', C.plateGroups),
+				{
+					type: 'dropdown',
+					id: 'how',
+					label: 'How',
+					default: 'vis',
+					disableAutoExpression: true,
+					choices: [
+						{ id: 'vis', label: 'Eye (staged, goes live with the next send)' },
+						{ id: 'fade', label: 'F (fade on air at once)' },
+					],
+				},
+				{ ...onoff, label: 'Show (on) / hide (off)' },
+			],
+			callback: (e, ctx) => {
+				self.needs('0.7.8', 'Plate groups')
+				const g = encodeURIComponent(String(e.options.group ?? '').trim())
+				return self.send(
+					`/rio/plate/group/${g}/${e.options.how === 'fade' ? 'fade' : 'vis'}`,
 					e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0,
 					ctx,
 				)

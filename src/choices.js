@@ -59,6 +59,16 @@ function choices(self) {
 			st && st.plate && st.plate.items && st.plate.items.length
 				? st.plate.items.map((x) => ({ id: x.id, label: `${x.n}. ${x.name}${x.group ? ` (${x.group})` : ''}` }))
 				: range(16, 'Element'),
+		// Rio 0.7.7: the looks of the Plate — id sent (stable when renamed or moved), n. name shown
+		// Rio 0.7.8: groups of the Plate — the status names the group of each element (no group list):
+		// one entry per name, in the order of the list from the top (the n of /rio/plate/group/<n>)
+		plateGroups: plateGroupNames(st).length
+			? plateGroupNames(st).map((g, i) => ({ id: g, label: `${i + 1}. ${g}` }))
+			: range(8, 'Group'),
+		plateLooks:
+			st && st.plate && st.plate.looks && st.plate.looks.length
+				? st.plate.looks.map((x) => ({ id: x.id, label: `${x.n}. ${x.name}` }))
+				: range(16, 'Look'),
 		// Rio 0.7.5: the monitors of the control room, in the order they were created
 		monitors:
 			st && st.monitors && st.monitors.length
@@ -92,4 +102,10 @@ const ONOFF = [
 	{ id: 'off', label: 'Off' },
 ]
 
-module.exports = { choices, stripPath, stripState, ONOFF }
+/** Names of the groups of the Plate, from the elements of /rio/status (Rio 0.7.8), from the top. */
+function plateGroupNames(st) {
+	const L = (st && st.plate && st.plate.items) || []
+	return [...new Set(L.map((x) => x.group).filter(Boolean))]
+}
+
+module.exports = { plateGroupNames, choices, stripPath, stripState, ONOFF }

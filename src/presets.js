@@ -3,6 +3,7 @@
 // audio desk, stopwatches. Built from the state of Rio, so they follow the show;
 // layer names are variables, so a button already placed follows a rename in Rio.
 
+const { plateGroupNames } = require('./choices')
 const ORANGE = 0xf97948
 const GREEN = 0x1f8a3e
 const RED = 0xc0392b
@@ -413,6 +414,38 @@ module.exports = function (self) {
 			{ size: '14' },
 		),
 	)
+	add(plate, 'plate_panic', btn('Plate: PANIC', 'PLATE\nPANIC', [act('plate_panic')], [], { bgcolor: RED, size: '14' }))
+	add(
+		plate,
+		'plate_look_next_go',
+		btn(
+			'Plate: next look, live with the fade',
+			'NEXT\nLOOK ▶',
+			[act('plate_look_step', { dir: 'next', mode: 'go' })],
+			[],
+			{
+				size: '14',
+			},
+		),
+	)
+	add(
+		plate,
+		'plate_look_prev_go',
+		btn(
+			'Plate: previous look, live with the fade',
+			'◀ PREV\nLOOK',
+			[act('plate_look_step', { dir: 'prev', mode: 'go' })],
+			[],
+			{
+				size: '14',
+			},
+		),
+	)
+	add(
+		plate,
+		'plate_look_show',
+		btn('Plate: look on air', 'LIVE\n' + v('plate_look_live'), [], [], { size: '7', bgcolor: BLACK }),
+	)
 	add(
 		plate,
 		'plate_fade_down',
@@ -522,6 +555,98 @@ module.exports = function (self) {
 			})
 		}
 		sections.push({ id: 'plate_items', name: 'Plate elements (eye, F)', definitions: pi })
+	}
+	// Rio 0.7.8: one row per group of the Plate — previous / next element (staged), next on air with
+	// the fade, eye of the whole group; the shown element is written by Rio through $(local:name)
+	const groups = plateGroupNames(st)
+	if (groups.length) {
+		const pg = []
+		groups.forEach((g, i) => {
+			const o = { group: g }
+			const key = `${i + 1}`
+			const nameVar = [
+				{
+					variableType: 'feedback',
+					variableName: 'name',
+					feedbackId: 'plate_group_name',
+					options: o,
+					headline: 'Element shown in the group, written by Rio',
+				},
+			]
+			const hidden = [fb('plate_group_hidden', o, { bgcolor: RED, color: WHITE })]
+			const row = [
+				[
+					'prev',
+					`Plate group ${g}: previous element (staged)`,
+					'◀ $(local:name)',
+					'plate_group_step',
+					{ dir: 'prev', mode: 'stage' },
+					`◀ ${g}`,
+				],
+				[
+					'next',
+					`Plate group ${g}: next element (staged)`,
+					'$(local:name) ▶',
+					'plate_group_step',
+					{ dir: 'next', mode: 'stage' },
+					`${g} ▶`,
+				],
+				[
+					'next_fade',
+					`Plate group ${g}: next element, on air with the fade`,
+					'FADE ▶\n$(local:name)',
+					'plate_group_step',
+					{ dir: 'next', mode: 'fade' },
+					`FADE ▶\n${g}`,
+				],
+				[
+					'eye',
+					`Plate group ${g}: eye of the group`,
+					'EYE\n$(local:name)',
+					'plate_group_vis',
+					{ how: 'vis', mode: 'toggle' },
+					`EYE\n${g}`,
+				],
+			]
+			for (const [k, name, text, a, opt, preview] of row) {
+				add(pg, `plate_group_${key}_${k}`, {
+					...btn(name, text, [act(a, { ...o, ...opt })], k === 'eye' ? hidden : [], { size: '7' }),
+					previewStyle: { text: preview, size: '7', color: WHITE, bgcolor: DARK },
+					localVariables: nameVar,
+				})
+			}
+		})
+		sections.push({ id: 'plate_groups', name: 'Plate groups', definitions: pg })
+	}
+	// Rio 0.7.7: one button per look — live with the fade; green on air, blue loaded in the preparation
+	if (st && st.plate && st.plate.looks && st.plate.looks.length) {
+		const pl = []
+		for (const x of st.plate.looks) {
+			const o = { look: x.id }
+			add(pl, `plate_look_${x.id}`, {
+				...btn(
+					`Plate look: ${x.name}`,
+					'$(local:name)',
+					[act('plate_look', { ...o, mode: 'go' })],
+					[
+						fb('plate_look_prep', o, { bgcolor: BLUE, color: WHITE }),
+						fb('plate_look_live', o, { bgcolor: GREEN, color: WHITE }),
+					],
+					{ size: '14' },
+				),
+				previewStyle: { text: x.name, size: '14', color: WHITE, bgcolor: DARK },
+				localVariables: [
+					{
+						variableType: 'feedback',
+						variableName: 'name',
+						feedbackId: 'plate_look_name',
+						options: o,
+						headline: 'Name of the look, written by Rio',
+					},
+				],
+			})
+		}
+		sections.push({ id: 'plate_looks', name: 'Plate looks', definitions: pl })
 	}
 
 	// ---- video outputs, one by one (Rio 0.7.2)

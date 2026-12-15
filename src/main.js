@@ -312,6 +312,7 @@ class RioInstance extends InstanceBase {
 			names(st.outputList),
 			(st.monitors || []).length,
 			st.plate ? st.plate.items.map((x) => [x.id, x.name, x.group]) : null,
+			st.plate && st.plate.looks ? st.plate.looks.map((x) => [x.id, x.name]) : null,
 		])
 		if (sig !== this.layoutSig) {
 			this.updateDefinitions()

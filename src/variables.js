@@ -12,6 +12,7 @@ const fmt = (s) => {
 	return (neg ? '-' : '') + (h ? `${h}:${p2(m)}:${p2(sec)}` : `${m}:${p2(sec)}`)
 }
 const pct = (v) => Math.round((Number(v) || 0) * 100)
+const { plateGroupNames } = require('./choices')
 
 function definitions(st) {
 	const d = {
@@ -43,6 +44,8 @@ function definitions(st) {
 		plate_fade: { name: 'Plate: send fade (s)' },
 		plate_pending: { name: 'Plate: changes waiting to be sent live' },
 		plate_direct: { name: 'Plate: Direct (on / off)' },
+		plate_look: { name: 'Plate: look loaded in the preparation' },
+		plate_look_live: { name: 'Plate: look on air' },
 	}
 	if (!st) return d
 	for (const L of st.layers) {
@@ -61,6 +64,10 @@ function definitions(st) {
 	}
 	for (const b of st.audio.buses) d[`bus_${b.n}_volume`] = { name: `Audio bus ${b.n} (${b.name}): volume (%)` }
 	for (const i of st.audio.inputs) d[`input_${i.n}_volume`] = { name: `Audio input ${i.n} (${i.name}): volume (%)` }
+	plateGroupNames(st).forEach((g, i) => {
+		d[`plate_group_${i + 1}`] = { name: `Plate group ${i + 1} (${g}): element shown` }
+		d[`plate_group_${i + 1}_name`] = { name: `Plate group ${i + 1}: name` }
+	})
 	d.pfl_volume = { name: 'PFL volume (%)' }
 	return d
 }
@@ -85,6 +92,13 @@ function sendChanged(self, v) {
 		}
 	}
 	if (any) self.setVariableValues(changed)
+}
+
+/** Name of the look loaded in the preparation ('look') or on air ('liveLook'), Rio 0.7.7. */
+function lookName(st, k) {
+	const P = st.plate
+	const x = P && P[k] && (P.looks || []).find((L) => L.id === P[k])
+	return x ? x.name : ''
 }
 
 function UpdateVariableValues(self) {
@@ -128,6 +142,8 @@ function UpdateVariableValues(self) {
 		plate_fade: st.plate ? st.plate.fade : '',
 		plate_pending: st.plate ? st.plate.pending : '',
 		plate_direct: st.plate ? (st.plate.direct ? 'on' : 'off') : '',
+		plate_look: lookName(st, 'look'),
+		plate_look_live: lookName(st, 'liveLook'),
 	}
 	for (const L of st.layers) {
 		v[`layer_${L.n}_name`] = L.name
@@ -145,6 +161,13 @@ function UpdateVariableValues(self) {
 	}
 	for (const b of st.audio.buses) v[`bus_${b.n}_volume`] = pct(b.volume)
 	for (const i of st.audio.inputs) v[`input_${i.n}_volume`] = pct(i.volume)
+	plateGroupNames(st).forEach((g, i) => {
+		v[`plate_group_${i + 1}`] = st.plate.items
+			.filter((x) => x.group === g && x.visible)
+			.map((x) => x.name)
+			.join(', ')
+		v[`plate_group_${i + 1}_name`] = g
+	})
 	sendChanged(self, v)
 }
 
