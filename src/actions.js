@@ -1,4 +1,4 @@
-const { choices, stripPath, stripState, ONOFF } = require('./choices')
+const { choices, stripPath, stripState, ONOFF, AUTOPLAY } = require('./choices')
 
 const pct = (v) => Math.max(0, Math.min(100, Number(v) || 0)) / 100
 /** dB value for Rio's …/db addresses: at or below -60 dB = silence ('-inf'). */
@@ -39,6 +39,11 @@ module.exports = function (self) {
 			{ id: 'cut', label: 'Send live, no fade' },
 			{ id: 'load', label: 'Load in the preparation (send it later)' },
 		],
+	}
+	// Rio 0.7.9: a look picked by its NUMBER (fixed in Rio, shown left of its name) — Play or Preview
+	const lookModeNum = {
+		...lookMode,
+		choices: [...lookMode.choices, { id: 'preview', label: 'Show in the Preview of the Plate (again: hide it)' }],
 	}
 	const simple = (name, path) => ({ name, options: [], callback: (e, ctx) => self.send(path, undefined, ctx) })
 	/** on / off / toggle from a known state, with a command that only toggles */
@@ -175,6 +180,33 @@ module.exports = function (self) {
 			options: [num('deck', 'Deck', 1, 1, 64)],
 			callback: (e, ctx) => self.send(`/rio/deck/${e.options.deck}`, undefined, ctx),
 		},
+		// Rio 0.7.9: scroll the deck shown in Rio (buttons, or the rotation of a Stream Deck + knob)
+		deck_scroll: {
+			name: 'Deck: scroll (columns or layers)',
+			description:
+				'Scrolls the deck shown in Rio, aligned on the grid: the layer headers stay on the left, the column headers on top.',
+			options: [
+				{
+					type: 'dropdown',
+					id: 'dir',
+					label: 'Direction',
+					default: 'right',
+					disableAutoExpression: true,
+					choices: [
+						{ id: 'left', label: 'Columns: to the left' },
+						{ id: 'right', label: 'Columns: to the right' },
+						{ id: 'up', label: 'Layers: up' },
+						{ id: 'down', label: 'Layers: down' },
+					],
+				},
+				num('steps', 'Steps (columns or layers)', 1, 1, 64),
+			],
+			callback: (e, ctx) => {
+				self.needs('0.7.9', 'Deck scroll')
+				const n = Math.max(1, Math.round(Number(e.options.steps) || 1))
+				self.send(`/rio/deck/scroll/${e.options.dir}`, n > 1 ? n : undefined, ctx)
+			},
+		},
 		clips_pause: {
 			name: 'Deck: pause / resume what it plays',
 			options: [onoff],
@@ -238,6 +270,38 @@ module.exports = function (self) {
 					e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0,
 					ctx,
 				),
+		},
+		layer_autoplay: {
+			name: 'Layer: autoplay (Rio 0.7.9)',
+			options: [
+				dd('layer', 'Layer', C.layers),
+				{
+					type: 'dropdown',
+					id: 'play',
+					label: 'Autoplay',
+					choices: AUTOPLAY,
+					default: 'next',
+					disableAutoExpression: true,
+				},
+			],
+			callback: (e, ctx) => {
+				self.needs('0.7.9', 'Layer: autoplay')
+				return self.send(`/rio/layer/${e.options.layer}/autoplay/${e.options.play}`, undefined, ctx)
+			},
+		},
+		layer_fx: {
+			name: 'Layer: video effect on / off (Rio 0.7.9)',
+			options: [dd('lfx', 'Video effect (layer › effect)', C.layerFx), onoff],
+			callback: (e, ctx) => {
+				self.needs('0.7.9', 'Layer: video effect on / off')
+				const [l, k] = String(e.options.lfx || '').split(':')
+				if (!l || !k) return
+				return self.send(
+					`/rio/layer/${l}/fx/${k}`,
+					e.options.mode === 'toggle' ? undefined : e.options.mode === 'on' ? 1 : 0,
+					ctx,
+				)
+			},
 		},
 		layer_speed: {
 			name: 'Layer: speed of the clip playing',
@@ -532,15 +596,29 @@ module.exports = function (self) {
 		// Rio 0.7.7: looks of the Plate — load one in the preparation, or send it live (fade / cut)
 		plate_look: {
 			name: 'Plate: look (load in the preparation, or send live)',
-			options: [dd('look', 'Look', C.plateLooks), lookMode],
+			options: [dd('look', 'Look', C.plateLooks), lookModeNum],
 			callback: (e, ctx) => {
 				self.needs('0.7.7', 'Plate looks')
 				const m = e.options.mode
+				if (m === 'preview') self.needs('0.7.9', 'Plate look in the Preview')
 				return self.send(
 					`/rio/plate/look/${encodeURIComponent(String(e.options.look).trim())}${m === 'load' ? '' : '/' + m}`,
 					undefined,
 					ctx,
 				)
+			},
+		},
+		plate_look_num: {
+			name: 'Plate: look by number (play, preview or load)',
+			description:
+				'The number of the look in Rio (left of its name in the Looks list): it stays the same when the looks are reordered.',
+			options: [num('num', 'Look number', 1, 1, 9999), lookModeNum],
+			callback: (e, ctx) => {
+				self.needs('0.7.9', 'Plate looks by number')
+				const n = Math.round(Number(e.options.num))
+				if (!(n > 0)) return
+				const m = e.options.mode
+				return self.send(`/rio/plate/look/${n}${m === 'load' ? '' : '/' + m}`, undefined, ctx)
 			},
 		},
 		plate_look_step: {

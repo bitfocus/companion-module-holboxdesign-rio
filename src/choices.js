@@ -69,6 +69,15 @@ function choices(self) {
 			st && st.plate && st.plate.looks && st.plate.looks.length
 				? st.plate.looks.map((x) => ({ id: x.id, label: `${x.n}. ${x.name}` }))
 				: range(16, 'Look'),
+		// Rio 0.7.9: the video effects of each layer — '<layer>:<k>' (k = order in the Properties of the layer)
+		layerFx: (() => {
+			const L = st
+				? st.layers.flatMap((l) =>
+						(l.fx || []).map((x) => ({ id: `${l.n}:${x.n}`, label: `${l.n}. ${l.name} › ${x.n}. ${x.name}` })),
+					)
+				: []
+			return L.length ? L : [{ id: '1:1', label: 'Layer 1 › effect 1' }]
+		})(),
 		// Rio 0.7.5: the monitors of the control room, in the order they were created
 		monitors:
 			st && st.monitors && st.monitors.length
@@ -96,6 +105,16 @@ function stripState(st, id) {
 	return st.audio.master
 }
 
+// Rio 0.7.9: autoplay of a layer (the icon buttons of its Properties)
+const AUTOPLAY = [
+	{ id: 'clip', label: 'Each clip’s own setting' },
+	{ id: 'loop', label: 'Loop the playing clip' },
+	{ id: 'once', label: 'Play once, then the layer turns off' },
+	{ id: 'prev', label: 'Autopilot ← next clip to the left' },
+	{ id: 'next', label: 'Autopilot → next clip to the right' },
+	{ id: 'random', label: 'Autopilot — random clip' },
+]
+
 const ONOFF = [
 	{ id: 'toggle', label: 'Toggle' },
 	{ id: 'on', label: 'On' },
@@ -108,4 +127,4 @@ function plateGroupNames(st) {
 	return [...new Set(L.map((x) => x.group).filter(Boolean))]
 }
 
-module.exports = { plateGroupNames, choices, stripPath, stripState, ONOFF }
+module.exports = { plateGroupNames, choices, stripPath, stripState, ONOFF, AUTOPLAY }

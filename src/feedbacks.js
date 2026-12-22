@@ -1,4 +1,4 @@
-const { choices, stripState, plateGroupNames } = require('./choices')
+const { choices, stripState, plateGroupNames, AUTOPLAY } = require('./choices')
 
 const ORANGE = 0xf97948
 const GREEN = 0x1f8a3e
@@ -399,6 +399,35 @@ module.exports = function (self) {
 				return !!(L && L.exclude)
 			},
 		),
+		layer_autoplay: bool(
+			'Layer: autoplay is (Rio 0.7.9)',
+			{ bgcolor: BLUE, color: WHITE },
+			[
+				dd('layer', 'Layer', C.layers),
+				{
+					type: 'dropdown',
+					id: 'play',
+					label: 'Autoplay',
+					choices: AUTOPLAY,
+					default: 'next',
+					disableAutoExpression: true,
+				},
+			],
+			(o) => {
+				const L = layer(o.layer)
+				return !!(L && (L.autoplay || 'clip') === o.play)
+			},
+		),
+		layer_fx_on: bool(
+			'Layer: video effect on (Rio 0.7.9)',
+			{ bgcolor: GREEN, color: WHITE },
+			[dd('lfx', 'Video effect (layer › effect)', C.layerFx)],
+			(o) => {
+				const [l, k] = String(o.lfx || '').split(':')
+				const x = ((layer(l) || {}).fx || []).find((f) => String(f.n) === String(k))
+				return !!(x && x.on)
+			},
+		),
 		// ---- Preview (Rio 0.7: one entry per previewed layer)
 		preview_any: bool(
 			'Preview: something waits in the Preview',
@@ -528,6 +557,16 @@ module.exports = function (self) {
 			(o) => {
 				const x = plateLook(o.look)
 				return !!(x && st().plate.look === x.id)
+			},
+		),
+		// Rio 0.7.9: the look shown in the Preview of the Plate
+		plate_look_preview: bool(
+			'Plate: look shown in the Preview',
+			{ bgcolor: 0x7a3db8, color: WHITE },
+			[dd('look', 'Look', C.plateLooks)],
+			(o) => {
+				const x = plateLook(o.look)
+				return !!(x && st().plate.preview === x.id)
 			},
 		),
 		plate_look_name: {

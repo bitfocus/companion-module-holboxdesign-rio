@@ -53,6 +53,7 @@ function definitions(st) {
 		d[`layer_${L.n}_clip`] = { name: `Layer ${L.n} (${L.name}): clip playing` }
 		d[`layer_${L.n}_remaining`] = { name: `Layer ${L.n} (${L.name}): time remaining` }
 		d[`layer_${L.n}_opacity`] = { name: `Layer ${L.n} (${L.name}): opacity (%)` }
+		d[`layer_${L.n}_autoplay`] = { name: `Layer ${L.n} (${L.name}): autoplay (clip, loop, once, prev, next, random)` }
 	}
 	for (const c of st.clocks) {
 		d[`clock_${c.n}`] = { name: `Stopwatch ${c.n} (${c.name}): value` }
@@ -150,6 +151,7 @@ function UpdateVariableValues(self) {
 		v[`layer_${L.n}_clip`] = L.playing ? L.clip : ''
 		v[`layer_${L.n}_remaining`] = L.playing && L.remaining !== null ? fmt(L.remaining) : ''
 		v[`layer_${L.n}_opacity`] = pct(L.opacity)
+		v[`layer_${L.n}_autoplay`] = L.autoplay || ''
 	}
 	for (const c of st.clocks) {
 		v[`clock_${c.n}`] = c.text

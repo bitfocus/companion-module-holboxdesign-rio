@@ -298,7 +298,7 @@ class RioInstance extends InstanceBase {
 		const names = (list) => (list || []).map((x) => x.name)
 		const sig = JSON.stringify([
 			st.cues.map((c) => [c.number, c.name]),
-			st.layers.map((l) => [l.n, l.name]),
+			st.layers.map((l) => [l.n, l.name, (l.fx || []).map((x) => x.name)]),
 			st.deck.name,
 			st.deck.columns,
 			st.timelines,

@@ -3,7 +3,7 @@
 // audio desk, stopwatches. Built from the state of Rio, so they follow the show;
 // layer names are variables, so a button already placed follows a rename in Rio.
 
-const { plateGroupNames } = require('./choices')
+const { plateGroupNames, AUTOPLAY } = require('./choices')
 const ORANGE = 0xf97948
 const GREEN = 0x1f8a3e
 const RED = 0xc0392b
@@ -205,6 +205,31 @@ module.exports = function (self) {
 		],
 	})
 
+	// ---- deck scroll (Rio 0.7.9): four buttons, and two knobs for a Stream Deck + (rotation = one step)
+	const scroll = []
+	const sc = (dir) => act('deck_scroll', { dir, steps: 1 })
+	add(scroll, 'deck_scroll_left', btn('Deck: one column to the left', '◀\nCOLUMN', [sc('left')]))
+	add(scroll, 'deck_scroll_right', btn('Deck: one column to the right', 'COLUMN\n▶', [sc('right')]))
+	add(scroll, 'deck_scroll_up', btn('Deck: one layer up', '▲\nLAYER', [sc('up')]))
+	add(scroll, 'deck_scroll_down', btn('Deck: one layer down', 'LAYER\n▼', [sc('down')]))
+	add(scroll, 'deck_scroll_knob_columns', {
+		type: 'simple',
+		name: 'Deck: knob — turn to scroll the columns (Stream Deck +)',
+		keywords: ['deck', 'scroll', 'encoder', 'knob', 'rotary', 'column'],
+		style: { text: '⇔\nCOLUMNS', size: '14', color: WHITE, bgcolor: DARK },
+		steps: [{ down: [], up: [], rotate_left: [sc('left')], rotate_right: [sc('right')] }],
+		feedbacks: [],
+	})
+	add(scroll, 'deck_scroll_knob_layers', {
+		type: 'simple',
+		name: 'Deck: knob — turn to scroll the layers (Stream Deck +)',
+		keywords: ['deck', 'scroll', 'encoder', 'knob', 'rotary', 'layer'],
+		style: { text: '⇕\nLAYERS', size: '14', color: WHITE, bgcolor: DARK },
+		steps: [{ down: [], up: [], rotate_left: [sc('up')], rotate_right: [sc('down')] }],
+		feedbacks: [],
+	})
+	sections.push({ id: 'deck_scroll', name: 'Deck scroll', definitions: scroll })
+
 	// ---- monitors (Rio 0.7.5): ONE Monitor button — monitor, layer and column are local variables;
 	// the monitor shows the cell (camera live, or the media in a loop), never the Preview or on air
 	const mon = []
@@ -301,6 +326,40 @@ module.exports = function (self) {
 			)
 		}
 		sections.push({ id: 'layers', name: 'Layers', definitions: lay })
+
+		// Rio 0.7.9: autoplay of each layer, and its video effects on / off
+		const AP_TEXT = { clip: 'CLIP', loop: 'LOOP', once: 'ONCE', prev: '← AUTO', next: 'AUTO →', random: 'AUTO ?' }
+		const lfx = []
+		for (const L of st.layers) {
+			const o = { layer: String(L.n) }
+			for (const m of AUTOPLAY)
+				add(
+					lfx,
+					`layer_autoplay_${L.n}_${m.id}`,
+					btn(
+						`Autoplay ${L.name}: ${m.label}`,
+						`${AP_TEXT[m.id]}\n` + v(`layer_${L.n}_name`),
+						[act('layer_autoplay', { ...o, play: m.id })],
+						[fb('layer_autoplay', { ...o, play: m.id }, { bgcolor: BLUE })],
+						{ size: '14' },
+					),
+				)
+			for (const x of L.fx || []) {
+				const fo = { lfx: `${L.n}:${x.n}` }
+				add(
+					lfx,
+					`layer_fx_${L.n}_${x.n}`,
+					btn(
+						`Effect ${x.name} of ${L.name}: on / off`,
+						`FX ${x.name}\n` + v(`layer_${L.n}_name`),
+						[act('layer_fx', { ...fo, mode: 'toggle' })],
+						[fb('layer_fx_on', fo, { bgcolor: GREEN })],
+						{ size: '7' },
+					),
+				)
+			}
+		}
+		sections.push({ id: 'layer_fx', name: 'Layers: autoplay and video effects', definitions: lfx })
 	}
 
 	// ---- audio desk
@@ -439,6 +498,29 @@ module.exports = function (self) {
 			{
 				size: '14',
 			},
+		),
+	)
+	// 1.4.0 (Rio 0.7.9): a look by its number — set the number on the button
+	add(
+		plate,
+		'plate_look_num_go',
+		btn(
+			'Plate: play look number 1 (set the number on the button)',
+			'PLAY\nLOOK 1',
+			[act('plate_look_num', { num: 1, mode: 'go' })],
+			[],
+			{ size: '14' },
+		),
+	)
+	add(
+		plate,
+		'plate_look_num_preview',
+		btn(
+			'Plate: preview look number 1 (set the number on the button)',
+			'PREVIEW\nLOOK 1',
+			[act('plate_look_num', { num: 1, mode: 'preview' })],
+			[],
+			{ size: '14', bgcolor: 0x3a1d5c },
 		),
 	)
 	add(
@@ -629,6 +711,7 @@ module.exports = function (self) {
 					'$(local:name)',
 					[act('plate_look', { ...o, mode: 'go' })],
 					[
+						fb('plate_look_preview', o, { bgcolor: 0x7a3db8, color: WHITE }),
 						fb('plate_look_prep', o, { bgcolor: BLUE, color: WHITE }),
 						fb('plate_look_live', o, { bgcolor: GREEN, color: WHITE }),
 					],
